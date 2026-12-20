@@ -16,6 +16,7 @@ Needs oead and evfl (botw_ap/.venv). Reads the overlay folder's copies first (th
 """
 import glob
 import os
+import re
 import struct
 import sys
 from collections import defaultdict
@@ -216,6 +217,13 @@ def main(ex, out):
             found.update(fixed_effects(f))
             if found:
                 change[k] = found
+    # (a quest's own flow: which check its Archipelago Item stands for, tools/real_rewards.py. Not the minigames: they pay
+    # at every win)
+    with open(os.path.join(out, "ap_flows.txt"), "w", encoding="ascii", newline="\n") as fh:
+        for k, ev in sorted(change.items()):
+            whose = {q for q, item in ev.values() if not re.match(r"(void|never|keep|skip|slot|goal|sword) ", item)}
+            if len(whose) == 1 and (q := whose.pop()) in quests:
+                fh.write(f"{os.path.basename(k)[:-7]} {quests[q][0]}\n")
     # pass 2: every copy of those flows
     sizes, packs_changed, by_quest = {}, 0, defaultdict(set)
     new_scene = {os.path.basename(k) for k, ev in change.items()

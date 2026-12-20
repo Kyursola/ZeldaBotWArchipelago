@@ -29,6 +29,23 @@ FR = {
         "L'antique technologie sheikah qui détecte\nles sanctuaires proches. Son signal\ns'intensifie à leur approche.",
     "Ancient Sheikah technology, improved. It\ncan now seek out anything you've added\nto your Hyrule Compendium.":
         "L'antique technologie sheikah, améliorée.\nElle peut chercher tout ce qui figure\ndans votre encyclopédie.",
+    # a check's item when it's yours (own_items.py: what the game has no words for)
+    "Weapon Slot": "Emplacement d'arme",
+    "Bow Slot": "Emplacement d'arc",
+    "Shield Slot": "Emplacement de bouclier",
+    "Room for one more weapon in your pouch.": "Une place de plus pour une arme\ndans votre sacoche.",
+    "Room for one more bow in your pouch.": "Une place de plus pour un arc\ndans votre sacoche.",
+    "Room for one more shield in your pouch.": "Une place de plus pour un bouclier\ndans votre sacoche.",
+    "{item} (full set)": "{item} (ensemble complet)",
+    "{item} rupees": "{item} rubis",
+    "Straight into your wallet.": "Directement dans votre bourse.",
+    "{item} +": "{item} +",
+    "The sword that seals the darkness\ngrows stronger.": "La lame purificatrice gagne\nen puissance.",
+    "A Divine Beast all your own. It comes\nwhen you call it from the Sheikah Slate.":
+        "Votre propre créature divine. Elle vient\nquand vous l'appelez depuis la tablette\nsheikah.",
+    "Map: {item}": "Carte : {item}",
+    "This region is now open to you.": "Cette région vous est désormais ouverte.",
+    "Full Recovery": "Guérison complète",
     # the quest log (quest_log.py)
     "Archipelago Hints": "Indices Archipelago",
     "Archipelago Goal": "Objectif Archipelago",

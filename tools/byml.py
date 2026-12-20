@@ -61,8 +61,9 @@ def read(data: bytes):
     return arr(root_off) if t == 0xC0 else dct(root_off)
 
 
-def write(root, version: int = 2, more=()) -> bytes:
-    """more: strings for its table that nothing in it uses (yet: tools/real_rewards.py)"""
+def write(root, version: int = 2, more=(), apart=()) -> bytes:
+    """more: strings for its table that nothing in it uses (yet: tools/real_rewards.py); apart: id() of containers written
+    on their own, even with another just like them"""
     keys, strs = set(), set(more)
 
     def collect(n):
@@ -124,11 +125,12 @@ def write(root, version: int = 2, more=()) -> bytes:
 
     def container(n):
         k = key(n)
-        if k in shared:
+        if k in shared and id(n) not in apart:
             return shared[k]
         align(4)
         start = len(out)
-        shared[k] = start
+        if id(n) not in apart:
+            shared[k] = start
         items = sorted(n.items(), key=lambda kv: kv[0].encode()) if isinstance(n, dict) else list(enumerate(n))
         if isinstance(n, dict):
             out.extend(struct.pack("<I", 0xC1 | len(items) << 8))

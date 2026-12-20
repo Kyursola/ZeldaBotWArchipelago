@@ -39,8 +39,9 @@ sets everything up for you.
 
 ### Native item delivery
 Progression items play the game's own item-get scene the moment they arrive: in the field, in shrines, in Divine
-Beasts. Heart Containers play their gauge scene. Filler and useful items arrive quietly, in the game's pickup feed and the chat box. Every check gives the **Archipelago Item** instead of
-its normal reward, and it leaves the pouch on its own right after. A chest or a Korok that isn't a check in your seed gives
+Beasts. Heart Containers play their gauge scene. Filler and useful items arrive quietly, in the game's pickup feed and the chat box. A check that holds one of
+your own items shows that item, with its own name, words and picture; one that holds another player's (or a trap) shows the
+**Archipelago Item**, which leaves the pouch on its own right after. A chest or a Korok that isn't a check in your seed gives
 what it does in the base game, with its own name and picture (Savage Wind learns which ones when you first connect). The mod's own words (popups, banners, shops, quests) are in
 French with the game in French, in English with every other language.
 
@@ -81,8 +82,8 @@ terminals and Purah's upgrades are checks of their own.
 
 ### Shop sanity
 About 450 shop slots across Hyrule: town stores, armor shops, traveling merchants, Beedle at every stable, Kilton,
-the tech labs. Each slot sells an **Archipelago Item** at the price of what it replaces; buy it and its check goes
-out, and the shop sells its own good again. Pick which kinds count with `shop_types` (town shops, Beedle, traveling
+the tech labs. Each slot sells the item it holds when it's one of yours, else an **Archipelago Item**, at the price of
+what it replaces; buy it and its check goes out, and the shop sells its own good again. Pick which kinds count with `shop_types` (town shops, Beedle, traveling
 merchants, Kilton and the tech labs); traveling merchants, who come and go, are off by default. A slot that isn't a
 check sells its own good from the start.
 

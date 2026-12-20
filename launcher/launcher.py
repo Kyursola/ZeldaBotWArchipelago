@@ -332,7 +332,7 @@ def build_overlay(sw, log, step):
              ("strip_rewards.py", [ex, out]), ("shop_sanity.py", [ex, out]), ("rune_items.py", [romfs, out]),
              ("quest_rewards.py", [ex, out]), ("give_trigger.py", [ex, out]), ("quest_log.py", [ex, out]),
              ("map_icons.py", [ex, out]), ("logo_overlay.py", [romfs, out]),
-             ("real_rewards.py", [ex, out]),
+             ("own_items.py", [ex, out]), ("real_rewards.py", [ex, out]),
              ("korok_pictures.py", [sw])]  # (tools/build_overlay.py's order; the pictures: kept across rebuilds)
     for i, (name, args) in enumerate(tools):
         step(i / len(tools))
