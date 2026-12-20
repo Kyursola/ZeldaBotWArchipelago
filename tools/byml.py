@@ -61,8 +61,9 @@ def read(data: bytes):
     return arr(root_off) if t == 0xC0 else dct(root_off)
 
 
-def write(root, version: int = 2) -> bytes:
-    keys, strs = set(), set()
+def write(root, version: int = 2, more=()) -> bytes:
+    """more: strings for its table that nothing in it uses (yet: tools/real_rewards.py)"""
+    keys, strs = set(), set(more)
 
     def collect(n):
         if isinstance(n, dict):

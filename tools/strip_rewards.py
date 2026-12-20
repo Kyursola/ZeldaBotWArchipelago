@@ -1,6 +1,7 @@
 """Checks give the Archipelago Item (tools/ap_item.py) instead of their normal reward: RomFS overlay files made from
 your own game files. Chests: the overworld (every map tile), the shrines and the Divine Beasts. The add-on content's
-files go to <overlay>/aoc/0010/ (where Savage Wind looks for them).
+files go to <overlay>/aoc/0010/ (where Savage Wind looks for them). What isn't a check in the seed gets its own reward
+back as the game reads it: tools/real_rewards.py.
 
     python -I tools/strip_rewards.py "<Savage Wind>/extracted" <overlay folder>
 """

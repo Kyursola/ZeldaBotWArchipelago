@@ -1,9 +1,9 @@
 diff --git a/runtime/ap_event.c b/runtime/ap_event.c
 new file mode 100644
-index 0000000..cd32662
+index 0000000..77a0e0c
 --- /dev/null
 +++ b/runtime/ap_event.c
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,268 @@
 +// Archipelago: received items handed to Link with the game's own item-get scene, at once, wherever he is
 +// (runtime/ui/ap_client.mm "!demo"). The overlay (botw_ap tools/give_trigger.py) has the event Archipelago<AP_Dispatch>:
 +// the scene for the item whose AP_Q<n> flag is on. This starts it the way the game starts its own scripted events
@@ -127,6 +127,13 @@ index 0000000..cd32662
 +static atomic_int g_thief;
 +void ap_thief_request(void) { atomic_store(&g_thief, 1); }
 +
++// When an Archipelago Item was last taken out of the pouch, seconds ago: whatever Link just opened gave one
++static _Atomic uint64_t g_taken_at;
++double ap_item_taken_ago(void) {
++    uint64_t t = atomic_load(&g_taken_at);
++    return t ? (double)(plat_now_ns() - t) / 1e9 : 1e9;
++}
++
 +static void stock_add(Stock *s, int *n, const char *name, int k) {
 +    for (int i = 0; i < *n; i++)
 +        if (!strcmp(s[i].name, name)) { s[i].n += k; return; }
@@ -155,7 +162,8 @@ index 0000000..cd32662
 +            const char *nm = (const char *)(uintptr_t)name;
 +            if (!strncmp(nm, "Item_AP_", 8)) {
 +                gone += (int32_t)LD32(item + 0x20);
-+                if (strcmp(nm, "Item_AP_00") && memchr(nm, 0, 64)) stock_add(g_bought, &g_nbought, nm, (int32_t)LD32(item + 0x20));
++                if (!strcmp(nm, "Item_AP_00")) atomic_store(&g_taken_at, plat_now_ns());
++                else if (memchr(nm, 0, 64)) stock_add(g_bought, &g_nbought, nm, (int32_t)LD32(item + 0x20));
 +                ST32(item + 0x20, 0);
 +                ST8(item + 0x25, 0);
 +                continue;
@@ -445,6 +453,215 @@ index 0000000..f704b43
 +    rl.level += (target - rl.level) * (target > rl.level ? (rl.phase == 1 ? 0.12f : 0.05f) : 0.03f);  // (in fast, out slow)
 +    atomic_store(&g_fog, rl.level);
 +    memcpy(rl.prev, p, sizeof p), rl.have_prev = true;
++}
+diff --git a/runtime/ap_rewards.c b/runtime/ap_rewards.c
+new file mode 100644
+index 0000000..94fd59f
+--- /dev/null
++++ b/runtime/ap_rewards.c
+@@ -0,0 +1,203 @@
++// Archipelago: what isn't a check in this seed gives what the game put there, its own name, picture and words with it.
++// The overlay's chests and Koroks all give the Archipelago Item; its ap_rewards.txt (botw_ap tools/real_rewards.py)
++// lists the bytes that name it in each file, and those that name the real thing there:
++//   F <overlay file> <its size>
++//   <place in it> <Archipelago byte> <real byte> <the location's flag, crc32>
++// A file the game reads gets the real bytes where the seed has no such check. Which checks the seed has, only the
++// server says, and the game reads some files before it's asked: <data>/ap/seed_checks.txt keeps the last one's answer.
++// Two packs are read once, at start (the overworld's static units, the Korok's event): a seed that changes them - the
++// first connection to it - has them changed where the game keeps them too.
++#include <pthread.h>
++#include <stdatomic.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++
++#include "paths.h"
++#include "platform.h"
++#include "rt.h"
++
++typedef struct { uint64_t off; uint32_t flag; uint8_t ap, own; atomic_bool real; } Swap;
++typedef struct {
++    char rel[96], host[1200];
++    uint64_t size;
++    int first, n;
++    _Atomic(uint8_t *) at;  // (where the game last read its start to)
++} File;
++static Swap *g_swaps;
++static File *g_files;
++static int g_nswaps, g_nfiles;
++static pthread_once_t g_once = PTHREAD_ONCE_INIT;
++static const char *const RESIDENT[] = {"Pack/TitleBG.pack", "aoc/0010/Pack/AocMainField.pack"};
++
++static int u32_cmp(const void *a, const void *b) {
++    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
++    return x < y ? -1 : x > y;
++}
++
++static void cache_path(char *out, size_t n) { snprintf(out, n, "%s/ap/seed_checks.txt", rt_data_root()); }
++
++// Each swap's side, from the seed's checks (sorted flags); how many swaps changed
++static int choose(const uint32_t *checks, int n) {
++    int changed = 0;
++    for (int i = 0; i < g_nswaps; i++) {
++        bool real = !bsearch(&g_swaps[i].flag, checks, (size_t)n, sizeof *checks, u32_cmp);
++        changed += atomic_exchange(&g_swaps[i].real, real) != real;
++    }
++    return changed;
++}
++
++static void load(void) {
++    const char *dir = getenv("SAVAGEWIND_ROMFS_OVERLAY");
++    char path[1200], line[256];
++    if (!dir || !*dir) return;
++    snprintf(path, sizeof path, "%s/ap_rewards.txt", dir);
++    FILE *f = fopen(path, "r");
++    if (!f) return;
++    int scap = 0, fcap = 0;
++    bool ok = true;
++    while (ok && fgets(line, sizeof line, f)) {
++        unsigned long long off, size;
++        unsigned ap, own, flag;
++        char rel[96];
++        if (sscanf(line, "F %95s %llu", rel, &size) == 2) {
++            if (g_nfiles == fcap) {
++                File *p = realloc(g_files, sizeof *p * (size_t)(fcap = fcap ? fcap * 2 : 256));
++                if (!p) { ok = false; break; }
++                g_files = p;
++            }
++            File *x = &g_files[g_nfiles++];
++            memset(x, 0, sizeof *x);
++            memcpy(x->rel, rel, sizeof rel);
++            x->size = size, x->first = g_nswaps;
++        } else if (g_nfiles && sscanf(line, "%llu %x %x %x", &off, &ap, &own, &flag) == 4) {
++            if (g_nswaps == scap) {
++                Swap *p = realloc(g_swaps, sizeof *p * (size_t)(scap = scap ? scap * 2 : 2048));
++                if (!p) { ok = false; break; }
++                g_swaps = p;
++            }
++            Swap *s = &g_swaps[g_nswaps++];
++            s->off = off, s->flag = flag, s->ap = (uint8_t)ap, s->own = (uint8_t)own;
++            atomic_init(&s->real, false);
++            g_files[g_nfiles - 1].n++;
++        }
++    }
++    fclose(f);
++    if (!ok) { g_nfiles = g_nswaps = 0; return; }
++    // the last seed's checks; none yet: everything stays the Archipelago Item until the first connection
++    int n = 0, cap = 0, real = 0;
++    uint32_t *checks = NULL, v;
++    cache_path(path, sizeof path);
++    if ((f = fopen(path, "r"))) {
++        while (fscanf(f, "%x", &v) == 1) {
++            if (n == cap) {
++                uint32_t *p = realloc(checks, sizeof *p * (size_t)(cap = cap ? cap * 2 : 1024));
++                if (!p) { n = 0; break; }
++                checks = p;
++            }
++            checks[n++] = v;
++        }
++        fclose(f);
++    }
++    if (n) qsort(checks, (size_t)n, sizeof *checks, u32_cmp), real = choose(checks, n);
++    free(checks);
++    LOG("[ap] rewards: %d files listed, the last seed had %d checks: %d of %d places keep the game's own\n", g_nfiles, n,
++        real, g_nswaps);
++}
++
++// The overlay's file `host` (its size, `size`) was read: `n` bytes at `in` into dst
++void ap_reward_read(const char *host, uint64_t size, uint64_t in, uint8_t *dst, uint64_t n) {
++    pthread_once(&g_once, load);
++    size_t hl = strlen(host);
++    for (int i = 0; i < g_nfiles; i++) {
++        File *x = &g_files[i];
++        size_t rl = strlen(x->rel);
++        if (x->size != size || hl <= rl || strcmp(host + hl - rl, x->rel)) continue;
++        if (!in) {
++            if (!x->host[0]) snprintf(x->host, sizeof x->host, "%s", host);
++            atomic_store(&x->at, dst);
++        }
++        for (Swap *s = g_swaps + x->first, *e = s + x->n; s < e; s++)
++            if (s->off >= in && s->off < in + n && atomic_load(&s->real) && dst[s->off - in] == s->ap)
++                dst[s->off - in] = s->own;
++        return;
++    }
++}
++
++// Does this location (its flag) give the game's own thing, as the files read from now on say?
++bool ap_reward_real(uint32_t flag) {
++    pthread_once(&g_once, load);
++    for (int i = 0; i < g_nswaps; i++)
++        if (g_swaps[i].flag == flag) return atomic_load(&g_swaps[i].real);
++    return false;
++}
++
++// Is the pack the game keeps at p: its start as the file has it, and one of the two bytes at every place?
++enum { HEAD = 64 };
++static bool holds(const uint8_t *p, const File *x, const uint8_t head[HEAD]) {
++    uint64_t a = (uint64_t)(uintptr_t)p, e = a + x->size, b = 0, c = 0;
++    if (a < HEAP_BASE || e > HEAP_BASE + HEAP_MAX) return false;
++    for (uint64_t at = a; at < e; at = c)  // (all of it committed)
++        if (!plat_committed_range(at, e, &b, &c) || b > at || c <= at) return false;
++    if (memcmp(p, head, HEAD)) return false;
++    for (const Swap *s = g_swaps + x->first, *end = s + x->n; s < end; s++)
++        if (p[s->off] != s->ap && p[s->off] != s->own) return false;
++    return true;
++}
++
++static void *resident_main(void *arg) {
++    (void)arg;
++    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
++    pthread_mutex_lock(&one);
++    for (int i = 0; i < g_nfiles; i++) {
++        File *x = &g_files[i];
++        bool keep = false;
++        for (size_t k = 0; k < sizeof RESIDENT / sizeof *RESIDENT; k++) keep |= !strcmp(x->rel, RESIDENT[k]);
++        if (!keep || !x->host[0]) continue;  // (not read yet: it will be as it should)
++        uint8_t head[HEAD], *p = atomic_load(&x->at);
++        FILE *f = fopen(x->host, "rb");
++        bool got = f && fread(head, 1, HEAD, f) == HEAD;
++        if (f) fclose(f);
++        if (!got) continue;
++        if (!p || !holds(p, x, head)) {  // (read somewhere else first: looked for)
++            p = NULL;
++            uint64_t a, e, top = HEAP_BASE + HEAP_MAX;
++            for (uint64_t at = HEAP_BASE; !p && plat_committed_range(at, top, &a, &e); at = e)
++                for (uint64_t q = (a + 15) & ~15ull; !p && q + HEAD <= e; q += 16)
++                    if (*(const uint32_t *)(uintptr_t)q == *(const uint32_t *)(const void *)head &&
++                        holds((const uint8_t *)(uintptr_t)q, x, head)) p = (uint8_t *)(uintptr_t)q;
++        }
++        if (!p) { LOG("[ap] rewards: %s not found in memory: right after a restart\n", x->rel); continue; }
++        int put = 0;
++        for (Swap *s = g_swaps + x->first, *end = s + x->n; s < end; s++) {
++            uint8_t want = atomic_load(&s->real) ? s->own : s->ap;
++            if (p[s->off] != want) p[s->off] = want, put++;
++        }
++        LOG("[ap] rewards: %s changed in memory too (%d of %d bytes)\n", x->rel, put, x->n);
++    }
++    pthread_mutex_unlock(&one);
++    return NULL;
++}
++
++// The seed the client is connected to: its checks' flags (n of them; sorted here)
++void ap_rewards_seed(uint32_t *checks, int n) {
++    pthread_once(&g_once, load);
++    if (!g_nswaps || n <= 0) return;
++    qsort(checks, (size_t)n, sizeof *checks, u32_cmp);
++    int changed = choose(checks, n);
++    char path[1200];
++    snprintf(path, sizeof path, "%s/ap", rt_data_root());
++    mkdir(path, 0755);
++    cache_path(path, sizeof path);
++    FILE *f = fopen(path, "w");
++    if (f) {
++        for (int i = 0; i < n; i++) fprintf(f, "%08x\n", checks[i]);
++        fclose(f);
++    }
++    LOG("[ap] rewards: the seed has %d checks, %d place(s) changed\n", n, changed);
++    pthread_t t;
++    if (changed && !pthread_create(&t, NULL, resident_main, NULL)) pthread_detach(t);
 +}
 diff --git a/runtime/ap_shop.c b/runtime/ap_shop.c
 new file mode 100644
@@ -1346,22 +1563,24 @@ index a61a699..3e9ec87 100644
  bool pc_cursor_hide_system(void) {
      return (pc_cursor_active()&&quick_wheel_only)||
 diff --git a/runtime/services/fs.c b/runtime/services/fs.c
-index 03f9948..866c770 100644
+index 03f9948..e4ec154 100644
 --- a/runtime/services/fs.c
 +++ b/runtime/services/fs.c
-@@ -2167,6 +2167,7 @@ uint64_t rt_title_version_text(uint64_t orig) {
+@@ -2167,6 +2167,8 @@ uint64_t rt_title_version_text(uint64_t orig) {
  }
  
  // Virtual RomFS image read: original bytes, with the patched file table and appended replacement files.
 +void ap_shop_read(const char *host, uint64_t in, uint8_t *dst, uint64_t n);  // runtime/ap_shop.c
++void ap_reward_read(const char *host, uint64_t size, uint64_t in, uint8_t *dst, uint64_t n);  // runtime/ap_rewards.c
  static ssize_t romfs_read(RomImage *m, uint8_t *dst, uint64_t size, uint64_t off) {
      if (!m->ov_n && !m->npatches) return romfs_image_pread(m->img, dst, size, off);
      uint64_t done = 0;
-@@ -2189,6 +2190,7 @@ static ssize_t romfs_read(RomImage *m, uint8_t *dst, uint64_t size, uint64_t off
+@@ -2189,6 +2191,8 @@ static ssize_t romfs_read(RomImage *m, uint8_t *dst, uint64_t size, uint64_t off
                  int fd = in < m->ov[i].size ? open(m->ov[i].path, O_RDONLY) : -1;
                  r = fd >= 0 ? pread(fd, dst + done, n < m->ov[i].size - in ? n : m->ov[i].size - in, (off_t)in) : 0;
                  if (fd >= 0) close(fd);
 +                if (r > 0) ap_shop_read(m->ov[i].path, in, dst + done, (uint64_t)r);  // (a bought shop slot: its good)
++                if (r > 0) ap_reward_read(m->ov[i].path, m->ov[i].size, in, dst + done, (uint64_t)r);  // (no check: its own)
              }
              if (r < 0) r = 0;
              if ((uint64_t)r < n) memset(dst + done + r, 0, n - r);
@@ -1411,10 +1630,10 @@ index 653a0f8..4c0aeb5 100644
      bool health_regen;       // Link's hearts slowly refill over time after taking damage (rupees.c rt_hearts_tick)
 diff --git a/runtime/ui/ap_client.mm b/runtime/ui/ap_client.mm
 new file mode 100644
-index 0000000..a4e0b6b
+index 0000000..7845156
 --- /dev/null
 +++ b/runtime/ui/ap_client.mm
-@@ -0,0 +1,1586 @@
+@@ -0,0 +1,1618 @@
 +// Archipelago, natively: the multiworld client inside Savage Wind. Options > Archipelago (game_options.mm) holds the
 +// server, slot, password and links (settings.h ap_*); Connect starts this. One thread reads the websocket (WinHTTP:
 +// TLS for wss:// with nothing to ship), one does the game side twice a second while Link is in the world:
@@ -1470,6 +1689,9 @@ index 0000000..a4e0b6b
 +void test_warp_set_hour(float hour);                    // runtime/services/test_warp.c
 +bool control_console_submit(const char *line);  // runtime/control.c
 +void ap_thief_request(void);  // runtime/ap_event.c
++double ap_item_taken_ago(void);
++void ap_rewards_seed(uint32_t *checks, int n);          // runtime/ap_rewards.c
++bool ap_reward_real(uint32_t flag);
 +const char *rt_data_root(void);                         // runtime/paths.c
 +unsigned ap_connects(void);                             // runtime/control_ap.c
 +void ap_set_status(const char *text);
@@ -1609,6 +1831,9 @@ index 0000000..a4e0b6b
 +// line. None yet (a new seed, or a save from before this): the chests open now count as given
 +std::set<int64_t> g_vanilla_given;
 +bool g_vanilla_baseline;
++// chests that name their own contents (runtime/ap_rewards.c), opened: when they were first seen so; when an event was last on
++std::map<uint32_t, double> g_opened_at;
++double g_event_at;
 +void save_vanilla() {
 +    if (FILE *f = fopen((state_path() + ".vanilla").c_str(), "w")) {
 +        for (int64_t id : g_vanilla_given) fprintf(f, "%lld\n", (long long)id);
@@ -1697,6 +1922,11 @@ index 0000000..a4e0b6b
 +        for (auto &t : tags_now()) g_tags.insert(t.get<std::string>());
 +        g_items.clear(), g_goal_sent = false, g_deaths_seen = -1, g_rupees_seen = -1;
 +        load_state();
++        std::vector<uint32_t> checks;  // (what isn't one gives its own thing)
++        for (auto *s : {&g_missing, &g_checked})
++            for (int64_t id : *s) checks.push_back((uint32_t)(id - LOC_BASE));
++        ap_rewards_seed(checks.data(), (int)checks.size());
++        g_opened_at.clear();
 +        g_connected = true;
 +        g_hints = json::array();
 +        std::string hk = "_read_hints_" + std::to_string(g_team) + "_" + std::to_string(g_slot);
@@ -2148,15 +2378,33 @@ index 0000000..a4e0b6b
 +        for (int64_t id : found) g_missing.erase(id), g_checked.insert(id);
 +        set_status_connected();
 +    }
-+    // checks that aren't in this seed: a chest opened gives what it held (its Archipelago Item gives nothing), a shop
-+    // slot sells its own good (its flag on: tools/shop_items.py)
++    // checks that aren't in this seed: a chest gives what it held, a shop slot sells its own good (its flag on:
++    // tools/shop_items.py). The chests name it themselves (runtime/ap_rewards.c); one that was already there when the
++    // client first connected to the seed still gave an Archipelago Item, worth nothing: what it held comes from here
 +    bool vanilla_changed = false;
++    if (framepace_in_event()) g_event_at = now_s();
++    auto scene_over = [&](uint32_t chest) {  // (an opened chest's scene, at the end of which Link has what it gave)
++        double at = g_opened_at.try_emplace(chest, now_s()).first->second;
++        return now_s() - at > 3 && now_s() - g_event_at > 2;
++    };
 +    json vanilla = g_slot_data.value("vanilla", json::object());  // (held: items() of a temporary dangles)
 +    for (auto &kv : vanilla.items()) {
 +        int64_t id = std::stoll(kv.key());
 +        int32_t v = 0;
-+        if (g_vanilla_given.count(id) || !gdt_get((uint32_t)(id - LOC_BASE), &v) || !v) continue;
-+        if (!g_vanilla_baseline) {
++        uint32_t flag = (uint32_t)(id - LOC_BASE);
++        bool own = ap_reward_real(flag), gave = g_vanilla_baseline;
++        if (!gdt_get(flag, &v)) continue;
++        if (!v) {  // (closed, in an older save too: opened again, it counts again)
++            if (own && g_vanilla_given.erase(id)) vanilla_changed = true;
++            if (own) g_opened_at.erase(flag);
++            continue;
++        }
++        if (g_vanilla_given.count(id)) continue;
++        if (own && !gave) {
++            if (!scene_over(flag)) continue;
++            gave = ap_item_taken_ago() > now_s() - g_opened_at[flag] + 2;
++        }
++        if (!gave) {
 +            bool queued = true;
 +            for (auto &a : kv.value()) {
 +                char w0[64] = "", w1[96] = "", w2[32] = "";
@@ -2184,7 +2432,10 @@ index 0000000..a4e0b6b
 +    // comes from here once the chest is open, while the shrine's locked door hasn't used it
 +    for (const json &k : g_slot_data.value("key_chests", json::array())) {
 +        int32_t chest = 0, key = 0, door = 0;
-+        if (gdt_get(crc(k[0].get<std::string>()), &chest) && chest && gdt_get(crc(k[1].get<std::string>()), &key) &&
++        uint32_t flag = crc(k[0].get<std::string>());
++        if (gdt_get(flag, &chest) && !chest) g_opened_at.erase(flag);
++        if (chest && ap_reward_real(flag) && !scene_over(flag)) continue;  // (it gives its key itself)
++        if (chest && gdt_get(crc(k[1].get<std::string>()), &key) &&
 +            !key && gdt_get(crc(k[2].get<std::string>()), &door) && !door)
 +            gdt_change(crc(k[1].get<std::string>()), 1, true);
 +    }
