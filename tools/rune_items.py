@@ -4,7 +4,7 @@ files made from your own game files:
   - UI/StockItem/Obj_RemoteBomb(Lv2).sbitemico: the game's own Remote Bomb (+) icons, under the rune's name
   - UI/StockItem/Obj_SheikSensor(Lv2).sbitemico: the Sheikah Sensor (+), drawn in the manner of the other rune icons
     (a flat glyph; the "+" taken from Stasis +)
-  - the English descriptions (ActorType/PlayerItem.msbt *_Desc): the game's own where it has one in English, else ours
+  - the descriptions (ActorType/PlayerItem.msbt *_Desc): the game's own where it has one, else ours (texts.py)
 
 Needs Pillow. Reads the overlay folder's copies first (other tools wrote them):
     python -I tools/rune_items.py "<Savage Wind>/extracted/romfs" <overlay folder>
@@ -17,11 +17,12 @@ from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nin  # noqa: E402
-from ap_item import LANGS, deswizzle, msbt_add, put, rstb_grow, swizzle  # noqa: E402
+from ap_item import deswizzle, msbt_add, put, rstb_grow, swizzle  # noqa: E402
+from texts import langs, tr  # noqa: E402
 
 ICON_COPIES = {"Obj_RemoteBomb": "Obj_RemoteBombBall", "Obj_RemoteBombLv2": "Obj_RemoteBombBall2"}
 SENSOR = (255, 152, 48)  # (its own colour among the runes' magenta, ice blue, yellow, cyan)
-# descriptions: the game's own English text (another label of PlayerItem.msbt) or ours
+# descriptions: the game's own text (another label of PlayerItem.msbt) or ours
 DESC = {
     "Obj_RemoteBomb": "@Obj_RemoteBombBall_MenuDesc",
     "Obj_RemoteBombLv2": "Ancient Sheikah explosive technology,\nimproved. Its bombs are more powerful\nand can be used again sooner.",
@@ -108,17 +109,17 @@ def main(romfs, out):
     put(out, "UI/StockItem/Obj_SheikSensorLv2.sbitemico", with_picture(template, lv2))
 
     sizes = {}
-    for lang in LANGS:
+    for lang in langs(romfs):
         pack_raw = rd("Pack", f"Bootup_{lang}.pack")
         pack = nin.sarc(pack_raw)
         mkey = f"Message/Msg_{lang}.product.ssarc"
         msg_raw = pack[mkey]
         msg = nin.sarc(msg_raw)
         have = nin.msbt(msg["ActorType/PlayerItem.msbt"])
-        texts = {f"{a}_Desc": (have[t[1:]] if t.startswith("@") else t) for a, t in DESC.items()}
-        assert all(texts.values()), "the game's own English descriptions are there"
+        texts = {f"{a}_Desc": (have[t[1:]] if t.startswith("@") else tr(lang, t)) for a, t in DESC.items()}
+        assert all(texts.values()), "the game's own descriptions are there"
         msg["ActorType/PlayerItem.msbt"] = msbt_add(msg["ActorType/PlayerItem.msbt"], texts)
-        assert nin.msbt(msg["ActorType/PlayerItem.msbt"])["Obj_Magnetglove_Desc"] == DESC["Obj_Magnetglove"]
+        assert nin.msbt(msg["ActorType/PlayerItem.msbt"])["Obj_Magnetglove_Desc"] == texts["Obj_Magnetglove_Desc"]
         msg_new = nin.sarc_write(msg, nin.sarc_aligns(msg_raw))
         pack[mkey] = nin.yaz0_store(msg_new, struct.unpack_from(">I", msg_raw, 8)[0])
         put(out, f"Pack/Bootup_{lang}.pack", nin.sarc_write(pack, nin.sarc_aligns(pack_raw)))

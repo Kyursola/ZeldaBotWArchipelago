@@ -27,6 +27,7 @@ from evfl.util import make_index, make_rindex
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nin  # noqa: E402
+from texts import langs, tr  # noqa: E402
 
 # AP_Q<n> = ITEMS[n-1]; the client's order (keep in sync with ui/ap_client.mm)
 ITEMS = ["Obj_HeroSoul_Zora", "Obj_HeroSoul_Rito", "Obj_HeroSoul_Goron", "Obj_HeroSoul_Gerudo", "Obj_HeartUtuwa_A_01",
@@ -39,16 +40,7 @@ ITEMS = ["Obj_HeroSoul_Zora", "Obj_HeroSoul_Rito", "Obj_HeroSoul_Goron", "Obj_He
          "Obj_DLC_HeroSoul_Zora", "Obj_DLC_HeroSoul_Rito", "Obj_DLC_HeroSoul_Goron", "Obj_DLC_HeroSoul_Gerudo",
          "Obj_RemoteBomb", "Obj_RemoteBombLv2", "Obj_StopTimer", "Obj_StopTimerLv2", "Obj_SheikSensor",
          "Obj_SheikSensorLv2", "Obj_Magnetglove", "Obj_IceMaker"]
-# the runes the plateau's terminals and Purah download into the Slate (Demo003_0, Demo032_0): ItemType, IsPowerUp
-RUNE_DOWNLOAD = {"Obj_RemoteBomb": (0, False), "Obj_RemoteBombLv2": (0, True), "Obj_Magnetglove": (1, False),
-                 "Obj_StopTimer": (2, False), "Obj_StopTimerLv2": (2, True), "Obj_IceMaker": (3, False)}
-# Demo003_0's CommonItemDownload camera (its C04-0.bcamanim goes into our pack: Camera/<flow>/)
-DOWNLOAD_CAMERA = {"CameraName": "", "DOFUse": False, "DOFStartFrame": 0.0, "FocalLength": 0.0, "Aperture": 0.0,
-                   "DOFEndFrame": 0.0, "FocalLengthEnd": 0.0, "ApertureEnd": 0.0, "BgCheck": False, "TargetActor": -1,
-                   "ActorName": "", "InterpolateCount": 0.0, "IsWaitFinish": False, "UniqueName": "",
-                   "TargetActorDirReferenceMode": 0, "SceneName": "C04-0", "DOFBlurStart": 2.0, "DOFBlurEnd": 2.0,
-                   "StartFrame": 0.0, "EndFrame": -1.0, "TargetActorPosReferenceMode": 1, "Accept1FrameDelay": False,
-                   "OverwriteAt": False, "OverwriteAtDist": 1.0}
+RUNES = {"Obj_RemoteBomb", "Obj_RemoteBombLv2", "Obj_StopTimer", "Obj_StopTimerLv2", "Obj_Magnetglove", "Obj_IceMaker"}
 DEMOS = len(ITEMS)  # (worlds/botw/items.py: "!msg <n>" counts on from here)
 assert DEMOS == 32, "worlds/botw/items.py's DEMOS"
 
@@ -63,7 +55,7 @@ def banners():
                  if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "BANNERS")
     out = []
     for n in names:
-        text, acts = BANNER_TEXT.get(n, (f"You got {n}!", []))
+        text, acts = BANNER_TEXT.get(n, ("You got {item}!", []))
         if isinstance(acts, str):  # (a flag: the event turns it on, the client off again later)
             acts = [("Demo_FlagON", {"IsWaitFinish": True, "FlagName": acts})]
         out.append((n, text, acts))
@@ -88,20 +80,8 @@ BANNER_TEXT = {
     "Lynel Trap": ("Lynels are on the hunt!", []),
     "Thief Trap": ("A thief went through your pouch!", []),
     "Blood Moon Trap": ("The Blood Moon is rising...", []),
-    # (a rune: the Slate's download, as the Final Trial's Demo645_0 has it - ItemType 5 - then a message and the menu
-    # closed, as the runes' scenes; its flag after. shortcut: the download screen doesn't show out here (waiting on it
-    # soft-locks: the rune menu never gets the motorcycle's slot), so this is the banner only; find what Demo645_0
-    # sets up first to have the real animation)
-    "Master Cycle Zero": ("You got Master Cycle Zero!", [
-        ("Demo_FlagON", {"IsWaitFinish": True, "FlagName": "IsDownloadDemo"}),
-        ("Demo_OpenItemDownloadDemo", {"IsWaitFinish": False, "ItemType": 5, "IsEquip": True, "IsPowerUp": False,
-                                       "IsPlayerClose": False}),
-        ("Demo_WaitFrame", {"IsWaitFinish": True, "Frame": 70}),
-        ("Demo_OpenMessageDialog", {"IsCloseMessageDialog": True, "IsWaitFinish": True, "ASName": "",
-                                    "IsOverWriteLabelActorName": False, "CloseDialogOption": 0,
-                                    "MessageOpenDelayTime": 0, "IsWaitAS": False, "IsBecomingSpeaker": False,
-                                    "MessageId": "EventFlowMsg/Archipelago:RuneDownload"}),
-        ("Demo_CloseItemMenu", {"IsWaitFinish": True}),
+    # (a rune: its flag puts it in the Slate, as the others')
+    "Master Cycle Zero": ("You got {item}!", [
         ("Demo_FlagON", {"IsWaitFinish": True, "FlagName": "IsGet_Obj_Motorcycle"})]),
 }
 
@@ -180,10 +160,6 @@ class Flow:
             a.params = Container()
             a.params.data.update({"CreateMode": 0, "IsGrounding": False, "IsWorld": False, "PosX": 0.0, "PosY": 0.0,
                                   "PosZ": 0.0, "RotX": 0.0, "RotY": 0.0, "RotZ": 0.0})
-            if name == "GameROMPlayer":  # (Link: his gear settings as the game's events have them; without them it crashed)
-                a.params.data.update({"Weapon": "", "DisableWeapon": False, "Shield": "", "DisableShield": False,
-                                      "Bow": "", "DisableBow": False, "ArmorHead": "", "ArmorUpper": "",
-                                      "ArmorLower": "", "DisableSheikPad": False})
             self.fc.actors.append(a)
         for n in actions:
             if not any(str(x) == n for x in a.actions):
@@ -277,45 +253,11 @@ def dispatch_flow():
         elif actor.startswith("Obj_DLC_HeroSoul_"):  # (the ability it improves leaves the pouch, as in Demo622)
             after = fl.action(esa, "Demo_DeletePorchItemInEquip", {"IsWaitFinish": True, "DeleteNum": -1,
                               "PorchItemName": actor.replace("DLC_", "")}, off)
-        if actor in RUNE_DOWNLOAD:  # (the item-get scene only sets a rune's flag: the Slate's download puts it in the pouch)
-            kind, plus = RUNE_DOWNLOAD[actor]  # (as Demo003_0 has it: the download, a moment, the item menu it opened closed)
-            # (Link as the terminals' Demo003_0 has him: the Slate held up; the download waited for -
-            # without these the download screen never opened and the rune wasn't given)
-            pl = "GameROMPlayer"
-            asp = {"IsWaitFinish": False, "IsIgnoreSame": False, "IsEnabledAnimeDriven": -1, "TargetIndex": -1,
-                   "SeqBank": 0}
-            after = fl.action(pl, "Demo_PlayASAdapt", dict(asp, ASName="DemoWait", IsIgnoreSame=True), after)
-            # (as Demo003_0 has it: the download in a fork with its CommonItemDownload - a frame, Link's DemoWait, the
-            # camera's C04-0, copied into our pack - both joined, then the rune's flag. The download alone finished the
-            # first rune only: the next one's screen never closed - Cryonis after Magnesis, issue #3)
-            join = fl._add(JoinEvent())
-            join.data.nxt = make_index(fl.action(esa, "Demo_FlagON", {"IsWaitFinish": True, "FlagName": "IsGet_" + actor},
-                                                 after))
-            download = fl.action(esa, "Demo_OpenItemDownloadDemo", {"IsWaitFinish": True, "ItemType": kind,
-                                                                    "IsEquip": True, "IsPowerUp": plus,
-                                                                    "IsPlayerClose": False},
-                # (then a message, closed, as the game's own downloads have it: without one the item menu stayed open
-                # out in the world - a soft lock at Stasis +)
-                fl.action(esa, "Demo_WaitFrame", {"IsWaitFinish": True, "Frame": 70},
-                          fl.action(esa, "Demo_OpenMessageDialog", {
-                              "IsCloseMessageDialog": True, "IsWaitFinish": True, "ASName": "",
-                              "IsOverWriteLabelActorName": False, "CloseDialogOption": 0, "MessageOpenDelayTime": 0,
-                              "IsWaitAS": False, "IsBecomingSpeaker": False,
-                              "MessageId": f"EventFlowMsg/{MSG_FILE}:RuneDownload"},
-                              fl.action(esa, "Demo_CloseItemMenu", {"IsWaitFinish": True}))))
-            common = fl.action(esa, "Demo_WaitFrame", {"IsWaitFinish": True, "Frame": 1}, fl.action(
-                pl, "Demo_PlayASAdapt", {"IsWaitFinish": False, "IsIgnoreSame": True, "ASName": "DemoWait",
-                                         "TargetIndex": -1, "SeqBank": 0, "ClothWarpMode": 1,
-                                         "IsEnabledAnimeDriven": 0, "MorphingFrame": -1.0, "IsOneTimeEndKeep": True,
-                                         "NoErrorCheck": False}, fl.action(
-                "GameRomCamera", "Demo_CameraAnimFlow", dict(DOWNLOAD_CAMERA))))
-            fork = ForkEvent()
-            fork.forks, fork.join = [make_rindex(download), make_rindex(common)], make_rindex(join)
-            give = fl.action(pl, "Demo_PlayASAdapt", dict(asp, ASName="SheikPadDownLoadReady"), fl.action(
-                esa, "Demo_FlagON", {"IsWaitFinish": True, "FlagName": "IsDownloadDemo"}, fl._add(fork)))
-        else:
-            give = fl.subflow("GetDemo", "GetItemByName", {"CheckTargetActorName": actor, "IsInvalidOpenPouch": False},
-                              after)
+        elif actor in RUNES:  # (its flag puts it in the Slate. The game's own runes come with the Slate's download screen,
+            # which only opens in the terminals' scenes; what else it did, choosing the rune in hand, the runtime does:
+            # runtime/ap_event.c, rune_choose)
+            after = fl.action(esa, "Demo_FlagON", {"IsWaitFinish": True, "FlagName": "IsGet_" + actor}, off)
+        give = fl.subflow("GetDemo", "GetItemByName", {"CheckTargetActorName": actor, "IsInvalidOpenPouch": False}, after)
         nxt_check = fl.switch(esa, "CheckFlag", {"FlagName": QFLAGS[i]}, {1: give, 0: nxt_check})
     for k, (name, text, acts) in reversed(list(enumerate(banners()))):
         i = DEMOS + k
@@ -553,8 +495,6 @@ def main(ex, out):
     f = dispatch_flow()
     w = oead.SarcWriter(oead.Endianness.Little)
     w.files[f"EventFlow/{FLOW}.bfevfl"] = flow_bytes(f)
-    w.files[f"Camera/{FLOW}/C04-0.bcamanim"] = nin.sarc(open(os.path.join(romfs, "Event", "Demo003_0.sbeventpack"),
-                                                             "rb").read())["Camera/Demo003_0/C04-0.bcamanim"]
     pack = w.write()[1]
     align = struct.unpack_from(">I", open(os.path.join(romfs, "Event", "SignalFlowchart.sbeventpack"), "rb").read(), 8)[0]
     put(f"Event/{FLOW}.sbeventpack", oead.yaz0.compress(pack, data_alignment=align))
@@ -610,20 +550,20 @@ def main(ex, out):
     for k, v in spawn.items():
         bw.files[k] = v
     put("Pack/Bootup.pack", bw.write()[1])
-    # the banners' words, in the English message files (the game's empty Dummy.msbt as the start)
-    from ap_item import LANGS, msbt_add
+    # the banners' words (the game's empty Dummy.msbt as the start)
+    from ap_item import msbt_add
     bn = banners()
     assert len(bn) < SYNC - DEMOS, "more banners than flags"
-    for lang in LANGS:
+    for lang in langs(romfs):
         rel = f"Pack/Bootup_{lang}.pack"
         pack_raw = src(rel)
         pack = nin.sarc(pack_raw)
         mkey = f"Message/Msg_{lang}.product.ssarc"
         msg = nin.sarc(pack[mkey])
         msg[f"EventFlowMsg/{MSG_FILE}.msbt"] = msbt_add(
-            msg["EventFlowMsg/Dummy.msbt"], {**{f"Banner{k}": text for k, (_, text, _) in enumerate(bn)},
-                                               "RuneDownload": "Downloaded to the Sheikah Slate.",
-                                               "SanctumSealed": "The sanctum is sealed. Return when your goal is complete."})
+            msg["EventFlowMsg/Dummy.msbt"], {**{f"Banner{k}": tr(lang, text, item=n) for k, (n, text, _) in enumerate(bn)},
+                                               "SanctumSealed": tr(lang, "The sanctum is sealed. Return when your "
+                                                                         "goal is complete.")})
         msg_new = nin.sarc_write(msg, nin.sarc_aligns(pack[mkey]))
         pack[mkey] = nin.yaz0_store(msg_new, struct.unpack_from(">I", pack[mkey], 8)[0])
         put(rel, nin.sarc_write(pack, nin.sarc_aligns(pack_raw)))

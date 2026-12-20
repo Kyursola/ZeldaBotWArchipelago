@@ -1,7 +1,7 @@
 """Shop sanity's wares: every shop slot sells its own Archipelago Item until it's bought, then the shop's own good again.
 Called by tools/shop_sanity.py (which adds the saved flags this returns). From your own game files:
   - an actor per slot, Item_AP_<hex of its flag AP_Shop_<hex>> ("_" added up to the good's name length on a
-    merchant's list): the Archipelago Item's pack, model and icon, the good's price; in the English message files the
+    merchant's list): the Archipelago Item's pack, model and icon, the good's price; in the message files the
     name "Archipelago Item" and a line on what the shop sells once it's found
   - counters (display shops): one ware of each slot's pile is the slot's Archipelago Item; a link tag on the slot's
     flag deletes it once it's bought and creates the good that stood there (Master Mode's own way to add enemies)
@@ -23,8 +23,9 @@ import oead
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import byml  # noqa: E402
 import nin  # noqa: E402
-from ap_item import LANGS, NAME, msbt_add, put, rstb_grow  # noqa: E402
+from ap_item import NAME, msbt_add, put, rstb_grow  # noqa: E402
 from shops import field_units, shop_slots  # noqa: E402
+from texts import langs, tr  # noqa: E402
 
 SIDECAR = "ap_shops.txt"
 # merchants whose list keeps its goods: Tarrey Town's armor shop (Npc_AncientAssistant003) dresses its mannequins from
@@ -40,9 +41,8 @@ def ap_name(slot, good=""):
     return n + "_" * (len(good) - len(n))
 
 
-def good_names(src):
-    """{actor: English name} from the message files"""
-    msg = nin.sarc(nin.sarc(src("Pack/Bootup_USen.pack"))["Message/Msg_USen.product.ssarc"])
+def good_names(msg):
+    """{actor: its name} from a language's message files"""
     out = {}
     for k, v in msg.items():
         if k.startswith("ActorType/") and k.endswith(".msbt"):
@@ -61,7 +61,6 @@ def build(ex, out):
         return open(p if os.path.exists(p) else os.path.join(romfs, rel), "rb").read()
 
     slots = [s for s in shop_slots(ex) if s["kind"] in ("shop", "display")]
-    names = good_names(src)
     ai_raw = src("Actor/ActorInfo.product.sbyml")
     ai_d = nin.yaz0(ai_raw)
     ai = byml.read(ai_d)
@@ -203,17 +202,17 @@ def build(ex, out):
     sizes["Actor/ActorInfo.product.byml"] = len(ai_new) + 0x1000
 
     # ---- the words
-    for lang in LANGS:
+    for lang in langs(romfs):
         rel = f"Pack/Bootup_{lang}.pack"
         pack_raw = src(rel)
         pack = nin.sarc(pack_raw)
         mkey = f"Message/Msg_{lang}.product.ssarc"
         msg = nin.sarc(pack[mkey])
-        labels = {}
+        names, labels = good_names(msg), {}
         for n, good in actors.items():
-            labels[f"{n}_Name"] = "Archipelago Item"
-            labels[f"{n}_Desc"] = (f"Something for the multiworld. Once it's\nbought, this shop sells "
-                                   f"{names.get(good, 'its own goods')}\nhere again.")
+            labels[f"{n}_Name"] = tr(lang, "Archipelago Item")
+            labels[f"{n}_Desc"] = tr(lang, "Something for the multiworld. Once it's\nbought, this shop sells {good}\nhere again.",
+                                    good=names.get(good) or tr(lang, "its own goods"))
         msg["ActorType/Item.msbt"] = msbt_add(msg["ActorType/Item.msbt"], labels)
         msg_new = nin.sarc_write(msg, nin.sarc_aligns(pack[mkey]))
         pack[mkey] = nin.yaz0_store(msg_new, struct.unpack_from(">I", pack[mkey], 8)[0])

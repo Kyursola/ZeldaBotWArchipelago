@@ -40,7 +40,8 @@ sets everything up for you.
 ### Native item delivery
 Progression items play the game's own item-get scene the moment they arrive: in the field, in shrines, in Divine
 Beasts. Heart Containers play their gauge scene. Filler and useful items arrive quietly, in the game's pickup feed and the chat box. Every check gives the **Archipelago Item** instead of
-its normal reward, and it leaves the pouch on its own right after.
+its normal reward, and it leaves the pouch on its own right after. The mod's own words (popups, banners, shops, quests) are in
+French with the game in French, in English with every other language.
 
 <img src="docs/images/item-scenes.jpg" alt="Link in the field, then the Paraglider arriving with its item-get scene" width="100%">
 

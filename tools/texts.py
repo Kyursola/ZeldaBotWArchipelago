@@ -1,0 +1,76 @@
+"""The mod's own words, for every language the game can be played in: French with the French ones, English with the
+others. The game reads only the message file of its language (Pack/Bootup_<lang>.pack), so a text written to the English
+ones alone shows as nothing anywhere else.
+"""
+import os
+import re
+
+# {English: French}. Item names stay as Archipelago has them (the client, the tracker and the YAML use those).
+FR = {
+    # the Archipelago Item (ap_item.py), the shops' (shop_items.py)
+    "Archipelago Item": "Objet Archipelago",
+    "Something found for the multiworld. Whoever it\nbelongs to - you or another player - Archipelago\nis sending it on "
+    "its way.":
+        "Un objet trouvé pour le multimonde. Qu'il soit\nà vous ou à un autre joueur, Archipelago\nl'envoie à son "
+        "propriétaire.",
+    "Something for the multiworld. Once it's\nbought, this shop sells {good}\nhere again.":
+        "Un objet pour le multimonde. Une fois\nacheté, cette boutique revend ici :\n{good}.",
+    "its own goods": "son article habituel",
+    # the runes (rune_items.py: those the game itself has no words for)
+    "Ancient Sheikah explosive technology,\nimproved. Its bombs are more powerful\nand can be used again sooner.":
+        "Une version améliorée des bombes sheikah :\nleur explosion est plus puissante et elles\nse rechargent plus vite.",
+    "Ancient Sheikah technology that can stop\nan object's motion for a short time.\nImproved: it can now stop enemies "
+    "too.":
+        "L'antique technologie sheikah qui fige\nles objets pendant un temps limité.\nAméliorée, elle fige aussi les "
+        "ennemis.",
+    "Ancient Sheikah technology that lets you\nlift and move metallic objects, even\nones hidden under water.":
+        "L'antique technologie sheikah qui permet\nde soulever et de déplacer les objets\nmétalliques, même sous l'eau.",
+    "Ancient Sheikah technology that senses\nnearby shrines. Its signal grows stronger\nthe closer you are.":
+        "L'antique technologie sheikah qui détecte\nles sanctuaires proches. Son signal\ns'intensifie à leur approche.",
+    "Ancient Sheikah technology, improved. It\ncan now seek out anything you've added\nto your Hyrule Compendium.":
+        "L'antique technologie sheikah, améliorée.\nElle peut chercher tout ce qui figure\ndans votre encyclopédie.",
+    # the quest log (quest_log.py)
+    "Archipelago Hints": "Indices Archipelago",
+    "Archipelago Goal": "Objectif Archipelago",
+    "Connect to the multiworld to see your hints.": "Connectez-vous au multimonde pour voir vos indices.",
+    "Connect to the multiworld to see your goal.": "Connectez-vous au multimonde pour voir votre objectif.",
+    "Multiworld": "Multimonde",
+    "The multiworld is complete.": "Le multimonde est terminé.",
+    # the banners (give_trigger.py)
+    "You got {item}!": "Vous avez obtenu : {item} !",
+    "The sanctum is sealed. Return when your goal is complete.":
+        "Le sanctuaire est scellé. Revenez une fois votre objectif atteint.",
+    "A thunderstorm is rolling in!": "Un orage approche !",
+    "Night has fallen...": "La nuit est tombée...",
+    "A blizzard is sweeping in!": "Un blizzard se lève !",
+    "The skies have opened up!": "Des trombes d'eau s'abattent !",
+    "Warping is now disabled": "La téléportation est désactivée",
+    "Saving is now disabled": "La sauvegarde est désactivée",
+    "Eating is now disabled": "Vous ne pouvez plus manger",
+    "Ouch! Half your hearts are gone": "Aïe ! La moitié de vos cœurs a disparu",
+    "50 rupees went missing...": "50 rubis ont disparu...",
+    "You're being whisked away!": "Vous voilà emporté ailleurs !",
+    "Your hearts are fully restored": "Tous vos cœurs sont restaurés",
+    "A heat wave is scorching Hyrule!": "Une canicule s'abat sur Hyrule !",
+    "A cold snap is freezing Hyrule!": "Une vague de froid gèle Hyrule !",
+    "The air is hot enough to burn!": "L'air est brûlant !",
+    "A thick fog is rolling in...": "Un épais brouillard se lève...",
+    "Darkness is falling over Hyrule...": "Les ténèbres tombent sur Hyrule...",
+    "Bokoblins are on the prowl!": "Des Bokoblins rôdent !",
+    "Moblins are on the prowl!": "Des Moblins rôdent !",
+    "Lynels are on the hunt!": "Des Lynels sont en chasse !",
+    "A thief went through your pouch!": "Un voleur a fouillé votre sacoche !",
+    "The Blood Moon is rising...": "La lune de sang se lève...",
+}
+
+
+def langs(romfs):
+    """the languages the game files have: ["CNzh", "EUde", ...]"""
+    found = (re.fullmatch(r"Bootup_([A-Z]{2}[a-z]{2})\.pack", f) for f in os.listdir(os.path.join(romfs, "Pack")))
+    return sorted(m[1] for m in found if m)
+
+
+def tr(lang, text, **names):
+    """the mod's text in that language, its {names} filled in"""
+    assert text in FR, f"no French for {text!r}"
+    return (FR[text] if lang.endswith("fr") else text).format(**names)

@@ -1,9 +1,9 @@
 diff --git a/runtime/ap_event.c b/runtime/ap_event.c
 new file mode 100644
-index 0000000..aac3775
+index 0000000..cd32662
 --- /dev/null
 +++ b/runtime/ap_event.c
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,260 @@
 +// Archipelago: received items handed to Link with the game's own item-get scene, at once, wherever he is
 +// (runtime/ui/ap_client.mm "!demo"). The overlay (botw_ap tools/give_trigger.py) has the event Archipelago<AP_Dispatch>:
 +// the scene for the item whose AP_Q<n> flag is on. This starts it the way the game starts its own scripted events
@@ -185,6 +185,32 @@ index 0000000..aac3775
 +    return n;
 +}
 +
++// The rune in hand: what the quick selector (up on the d-pad) opens on, saved as PlayerEquipItemType. With none chosen
++// yet (-1) it doesn't open at all, whatever runes the Slate has. The terminals' download screen chooses the rune it gives;
++// one received is only put in the Slate, so with none in hand, the first one Link has is chosen here - a save made before
++// this did it gets its runes back too. It's in the player's data, reached two ways (1.9.0): written only when both say
++// the same place, and it holds what the save's copy of it does.
++static void rune_choose(void) {
++    extern bool gdt_get(uint32_t hash, int32_t *out);
++    static const struct { const char *flag; int type; } RUNES[] = {
++        {"IsGet_Obj_RemoteBomb", 0}, {"IsGet_Obj_Magnetglove", 2}, {"IsGet_Obj_StopTimer", 3}, {"IsGet_Obj_IceMaker", 4},
++        {"IsGet_Obj_Camera", 5}, {"IsGet_Obj_Motorcycle", 6}};
++#define FLAG(name, v) gdt_get((uint32_t)crc32(0, (const Bytef *)(name), (uInt)strlen(name)), v)
++    int32_t v = 0;
++    if (!FLAG("PlayerEquipItemType", &v) || v != -1 || !FLAG("IsGet_Obj_DRStone_Get", &v) || !v) return;
++    uint64_t pinfo = g_site.player_info ? LD64(g_site.player_info) : 0;
++    if (pinfo < GUEST_LO || pinfo + 0x4f68 > GUEST_HI) return;
++    uint64_t a = LD64(pinfo + 0x4e98), b = LD64(pinfo + 0x4f60), at = a + 0x11e0;
++    if (a < GUEST_LO || at + 4 > GUEST_HI || at != b + 0x11b0 || (int32_t)LD32(at) != -1) return;
++    for (size_t i = 0; i < sizeof RUNES / sizeof *RUNES; i++) {
++        if (!FLAG(RUNES[i].flag, &v) || !v) continue;
++        ST32(at, (uint32_t)RUNES[i].type);
++        LOG("[ap] rune in hand: %s\n", RUNES[i].flag + 6);
++        return;
++    }
++#undef FLAG
++}
++
 +void rt_ap_pouch_tick(Cpu *c, uint64_t pmdm) {
 +    extern const char *framepace_event_name(void);
 +    extern bool gdt_get(uint32_t hash, int32_t *out), gdt_change(uint32_t hash, double d, bool set);
@@ -206,6 +232,7 @@ index 0000000..aac3775
 +    g_nbought = 0;
 +    int n = pouch_walk(c, pmdm, now);
 +    if (n < 0) return;
++    rune_choose();
 +    // a shop slot's Archipelago Item: its check; bought again (a list read before that), the good it stands for
 +    extern uint32_t ap_shop_flag(const char *ap);
 +    extern const char *ap_shop_good(const char *ap);

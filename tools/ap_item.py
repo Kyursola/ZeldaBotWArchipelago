@@ -3,7 +3,7 @@ Archipelago's logo. Every check gives it in place of its normal reward (tools/st
   - Actor/Pack/Item_AP_00.sbactorpack: the Star Fragment's pack (its model and sparkle)
   - UI/StockItem/Item_AP_00.sbitemico: the Star Fragment's icon with the logo drawn in
   - Actor/ActorInfo.product.sbyml: the Star Fragment's entry under the new name
-  - Pack/Bootup_<lang>.pack: its name and description
+  - Pack/Bootup_<lang>.pack: its name and description, in every language (texts.py)
   - System/Resource/ResourceSizeTable.product.srsizetable: room for the bigger files
 
     python -I tools/ap_item.py "<Savage Wind>/extracted/romfs" <overlay folder> "<Archipelago>/data/icon.png"
@@ -17,9 +17,9 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import byml  # noqa: E402
 import nin  # noqa: E402
+from texts import langs, tr  # noqa: E402
 
 NAME, TEMPLATE = "Item_AP_00", "Item_Ore_J"
-LANGS = ("USen", "EUen")
 TEXT = {"Name": "Archipelago Item",
         "Desc": "Something found for the multiworld. Whoever it\nbelongs to - you or another player - Archipelago\nis sending it on its way."}
 
@@ -242,16 +242,16 @@ def main(romfs, out, logo_png):
     ai_new = byml.write(ai, struct.unpack_from("<H", ai_d, 2)[0])
     put(out, "Actor/ActorInfo.product.sbyml", nin.yaz0_store(ai_new, struct.unpack_from(">I", ai_raw, 8)[0]))
     sizes = {"Actor/ActorInfo.product.byml": len(ai_new) + 0x1000}
-    # the name and description, in the English message files
-    for lang in LANGS:
+    # the name and description
+    for lang in langs(romfs):
         pack_raw = rd("Pack", f"Bootup_{lang}.pack")
         pack = nin.sarc(pack_raw)
         mkey = f"Message/Msg_{lang}.product.ssarc"
         msg_raw = pack[mkey]
         msg = nin.sarc(msg_raw)
         msg["ActorType/Item.msbt"] = msbt_add(msg["ActorType/Item.msbt"],
-                                              {f"{NAME}_{k}": v for k, v in TEXT.items()})
-        assert nin.msbt(msg["ActorType/Item.msbt"])[f"{NAME}_Name"] == TEXT["Name"]
+                                              {f"{NAME}_{k}": tr(lang, v) for k, v in TEXT.items()})
+        assert nin.msbt(msg["ActorType/Item.msbt"])[f"{NAME}_Name"] == tr(lang, TEXT["Name"])
         msg_new = nin.sarc_write(msg, nin.sarc_aligns(msg_raw))
         pack[mkey] = nin.yaz0_store(msg_new, struct.unpack_from(">I", msg_raw, 8)[0])
         put(out, f"Pack/Bootup_{lang}.pack", nin.sarc_write(pack, nin.sarc_aligns(pack_raw)))

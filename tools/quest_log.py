@@ -19,8 +19,9 @@ import oead
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nin  # noqa: E402
-from ap_item import LANGS, msbt_add, put  # noqa: E402
+from ap_item import msbt_add, put  # noqa: E402
 from give_trigger import QUESTS, rstb_update, to_byml  # noqa: E402
+from texts import langs, tr  # noqa: E402
 
 LOCATION = "AP_Multiworld"
 # (label: words before the client connects, the slot's room in characters, the runtime's tag)
@@ -34,8 +35,9 @@ NAMES = {HINTS: "Archipelago Hints", GOAL: "Archipelago Goal"}
 TYPES = {HINTS: "Mini", GOAL: "Main"}  # (Mini: Side Quests; Sub: Shrine Quests)
 
 
-def slot(label):
+def slot(label, lang):
     text, cap, tag = SLOTS[label]
+    text = tr(lang, text)
     assert len(text) < cap
     return text + "\0" + " " * (cap - len(text) - 1) + tag
 
@@ -69,8 +71,8 @@ def main(ex, out):
     data = oead.byml.to_binary(quests, big_endian=False, version=2)
     put(out, "Pack/TitleBG.pack", nin.sarc_replace_inplace(raw, name, bytes(oead.yaz0.compress(data))))
     sizes["Quest/QuestProduct.bquestpack"] = len(data) + 0x1000
-    # their words and the location's, in the English message files
-    for lang in LANGS:
+    # their words and the location's
+    for lang in langs(romfs):
         rel = f"Pack/Bootup_{lang}.pack"
         pack_raw = src(rel)
         pack = nin.sarc(pack_raw)
@@ -78,9 +80,9 @@ def main(ex, out):
         msg = nin.sarc(pack[mkey])
         for q in QUESTS:
             msg[f"QuestMsg/QL_{q}.msbt"] = msbt_add(msg["EventFlowMsg/Dummy.msbt"], {
-                f"QL_{q}_Name": NAMES[q], f"QL_{q}_Desc": slot(f"QL_{q}_Desc"),
-                f"QL_{q}_Finish": "The multiworld is complete."})
-        msg["StaticMsg/LocationMarker.msbt"] = msbt_add(msg["StaticMsg/LocationMarker.msbt"], {LOCATION: slot(LOCATION)})
+                f"QL_{q}_Name": tr(lang, NAMES[q]), f"QL_{q}_Desc": slot(f"QL_{q}_Desc", lang),
+                f"QL_{q}_Finish": tr(lang, "The multiworld is complete.")})
+        msg["StaticMsg/LocationMarker.msbt"] = msbt_add(msg["StaticMsg/LocationMarker.msbt"], {LOCATION: slot(LOCATION, lang)})
         msg_new = nin.sarc_write(msg, nin.sarc_aligns(pack[mkey]))
         pack[mkey] = nin.yaz0_store(msg_new, struct.unpack_from(">I", pack[mkey], 8)[0])
         put(out, rel, nin.sarc_write(pack, nin.sarc_aligns(pack_raw)))
