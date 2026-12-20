@@ -1539,7 +1539,7 @@ index fe3573e..488899e 100644
      static const char *hspec, *bspec;
      static int init;
 diff --git a/runtime/items.c b/runtime/items.c
-index 5bb0d9d..27f6d34 100644
+index 5bb0d9d..86eec59 100644
 --- a/runtime/items.c
 +++ b/runtime/items.c
 @@ -101,6 +101,11 @@ static int g_nstack;
@@ -1617,7 +1617,7 @@ index 5bb0d9d..27f6d34 100644
          atomic_store(&g_pending, g_nreq);
      }
      unsigned seq = ok ? g_seq : 0;
-@@ -382,6 +389,70 @@ static unsigned request(const GameItem *it, int i, int count, int chest, bool re
+@@ -382,6 +389,76 @@ static unsigned request(const GameItem *it, int i, int count, int chest, bool re
      return seq;
  }
  
@@ -1641,6 +1641,12 @@ index 5bb0d9d..27f6d34 100644
 +    *it = (GameItem){0};
 +    it->actor = copy(actor, strlen(actor)), it->name = it->actor, it->cat = ITEMCAT_MATERIAL, it->stack = true, it->value = 1;
 +    return it;
++}
++
++// Whether items_give_actor can give this actor: 1 yes, 0 not known yet (the list isn't read), -1 no. The paraglider
++// can't be (its profile, PlayerItem, isn't in the list): only its scene gives it
++int items_can_give_actor(const char *actor) {
++    return items_count() <= 0 ? 0 : any_by_actor(actor) ? 1 : -1;
 +}
 +
 +// The item (key items too) with this exact actor, `count` of it, as give / givekey: 1 queued, 0 not now (no item get
@@ -1688,7 +1694,7 @@ index 5bb0d9d..27f6d34 100644
  unsigned items_request_seq(int i, int count) { return request(items_at(i), i, count, 0, false); }
  
  unsigned items_request_actor(const char *actor, int count) { return request(items_by_actor(actor), 0, count, 0, false); }
-@@ -556,6 +627,11 @@ static bool spawn_chest(Cpu *c, const Request *req, uint64_t sstr_vt) {
+@@ -556,6 +633,11 @@ static bool spawn_chest(Cpu *c, const Request *req, uint64_t sstr_vt) {
  // is; sstr_vt: sead::SafeString's vtable. The name and its SafeString go on the guest stack below sp.
  void rt_item_tick(Cpu *c, uint64_t get, uint64_t mgr, uint64_t sstr_vt) {
      { extern void rt_hearts_tick(Cpu *c); rt_hearts_tick(c); }
@@ -1700,7 +1706,7 @@ index 5bb0d9d..27f6d34 100644
      if (!atomic_load_explicit(&g_pending, memory_order_relaxed)) return;
      Request req[32];
      pthread_mutex_lock(&g_req_lock);
-@@ -615,6 +691,7 @@ void rt_item_tick(Cpu *c, uint64_t get, uint64_t mgr, uint64_t sstr_vt) {
+@@ -615,6 +697,7 @@ void rt_item_tick(Cpu *c, uint64_t get, uint64_t mgr, uint64_t sstr_vt) {
              if (!stack) added++;
          }
          LOG("[items] %s: value %d, %d of %d\n", req[r].actor, req[r].value, added, req[r].asked);
@@ -1708,7 +1714,7 @@ index 5bb0d9d..27f6d34 100644
          pthread_mutex_lock(&g_req_lock);
          g_result = g_results[req[r].seq % 64] = (ItemResult){req[r].seq, req[r].item, req[r].asked, added};
          pthread_mutex_unlock(&g_req_lock);
-@@ -649,6 +726,16 @@ static void cmd_give(int argc, char **argv, ControlReply *r) {
+@@ -649,6 +732,16 @@ static void cmd_give(int argc, char **argv, ControlReply *r) {
              if (!items_matches(k, argv[1])) continue;
              if (!found++) first = k;
          }
@@ -1725,7 +1731,7 @@ index 5bb0d9d..27f6d34 100644
          if (!found) { control_fail(r, "No item has this in its name, actor or pinyin"); return; }
          if (found > 1) {
              // (the fields for scripts, the lines for the console, which prints them instead)
-@@ -703,11 +790,26 @@ static void cmd_chest(int argc, char **argv, ControlReply *r) {
+@@ -703,11 +796,26 @@ static void cmd_chest(int argc, char **argv, ControlReply *r) {
      control_field_str(r, "applied", "next frame in play");
  }
  
@@ -1877,10 +1883,10 @@ index 653a0f8..4c0aeb5 100644
      bool health_regen;       // Link's hearts slowly refill over time after taking damage (rupees.c rt_hearts_tick)
 diff --git a/runtime/ui/ap_client.mm b/runtime/ui/ap_client.mm
 new file mode 100644
-index 0000000..1ae2ce8
+index 0000000..51b29e4
 --- /dev/null
 +++ b/runtime/ui/ap_client.mm
-@@ -0,0 +1,1681 @@
+@@ -0,0 +1,1687 @@
 +// Archipelago, natively: the multiworld client inside Savage Wind. Options > Archipelago (game_options.mm) holds the
 +// server, slot, password and links (settings.h ap_*); Connect starts this. One thread reads the websocket (WinHTTP:
 +// TLS for wss:// with nothing to ship), one does the game side twice a second while Link is in the world:
@@ -1928,6 +1934,7 @@ index 0000000..1ae2ce8
 +bool gdt_get(uint32_t hash, int32_t *out);              // runtime/gdt_flags.c
 +bool gdt_change(uint32_t hash, double d, bool set);
 +int items_give_actor(const char *actor, int count);     // runtime/items.c
++int items_can_give_actor(const char *actor);
 +uint64_t rt_link_life_addr(void);                       // runtime/assists.c
 +int rt_link_deaths(void);
 +bool rt_link_kill(void);
@@ -2773,10 +2780,14 @@ index 0000000..1ae2ce8
 +            size_t sp = s.find(' ');
 +            return sp == std::string::npos || atoi(s.c_str() + 1) != copy ? std::string() : s.substr(sp + 1);
 +        };
++        // (an actor that can't be given directly, the paraglider, doesn't count: its scene is all that gives it)
 +        auto gives_after = [&](int i) {
 +            for (int j = i + 1; j < (int)steps.size(); j++) {
 +                std::string s = step_of(j);
-+                if (!s.empty() && s.rfind("!demo", 0) && s.rfind("!msg", 0)) return true;
++                if (s.empty() || !s.rfind("!demo", 0) || !s.rfind("!msg", 0)) continue;
++                char w0[64] = "", w1[96] = "";
++                sscanf(s.c_str(), "%63s %95s", w0, w1);
++                if (w0[0] == '!' || items_can_give_actor(strcmp(w0, "givekey") ? w0 : w1) >= 0) return true;
 +            }
 +            return false;
 +        };
@@ -2816,6 +2827,7 @@ index 0000000..1ae2ce8
 +                bool key_item = !strcmp(w0, "givekey");
 +                int r = items_give_actor(key_item ? w1 : w0, atoi(key_item ? w2 : w1));
 +                if (r == 0) return;  // (the queue is full: again next tick)
++                if (r < 0) LOG("[ap] items: %s can't be given\n", s.c_str());
 +            }
 +        }
 +        g_given++, g_step = 0;
