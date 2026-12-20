@@ -39042,7 +39042,8 @@
 {
 "name": "Captured Memory 1",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_000",
+"flag": "IsPlayed_Demo126_0",
+"min": 1,
 "hash": 1925705054,
 "dlc": false,
 "pos": null,
@@ -39057,7 +39058,8 @@
 {
 "name": "Captured Memory 2",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_001",
+"flag": "IsPlayed_Demo127_0",
+"min": 1,
 "hash": 96525768,
 "dlc": false,
 "pos": null,
@@ -39072,7 +39074,8 @@
 {
 "name": "Captured Memory 3",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_002",
+"flag": "IsPlayed_Demo128_0",
+"min": 1,
 "hash": 2630454386,
 "dlc": false,
 "pos": null,
@@ -39087,7 +39090,8 @@
 {
 "name": "Captured Memory 4",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_003",
+"flag": "IsPlayed_Demo129_0",
+"min": 1,
 "hash": 3956194532,
 "dlc": false,
 "pos": null,
@@ -39102,7 +39106,8 @@
 {
 "name": "Captured Memory 5",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_004",
+"flag": "IsPlayed_Demo130_0",
+"min": 1,
 "hash": 1974085959,
 "dlc": false,
 "pos": null,
@@ -39117,7 +39122,8 @@
 {
 "name": "Captured Memory 6",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_005",
+"flag": "IsPlayed_Demo131_0",
+"min": 1,
 "hash": 44898769,
 "dlc": false,
 "pos": null,
@@ -39132,7 +39138,8 @@
 {
 "name": "Captured Memory 7",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_006",
+"flag": "IsPlayed_Demo132_0",
+"min": 1,
 "hash": 2611234923,
 "dlc": false,
 "pos": null,
@@ -39147,7 +39154,8 @@
 {
 "name": "Captured Memory 8",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_007",
+"flag": "IsPlayed_Demo133_0",
+"min": 1,
 "hash": 3970136317,
 "dlc": false,
 "pos": null,
@@ -39162,7 +39170,8 @@
 {
 "name": "Captured Memory 9",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_008",
+"flag": "IsPlayed_Demo134_0",
+"min": 1,
 "hash": 2082235756,
 "dlc": false,
 "pos": null,
@@ -39177,7 +39186,8 @@
 {
 "name": "Captured Memory 10",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_009",
+"flag": "IsPlayed_Demo135_0",
+"min": 1,
 "hash": 186340858,
 "dlc": false,
 "pos": null,
@@ -39192,7 +39202,8 @@
 {
 "name": "Captured Memory 11",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_010",
+"flag": "IsPlayed_Demo136_0",
+"min": 1,
 "hash": 1809636383,
 "dlc": false,
 "pos": null,
@@ -39207,7 +39218,8 @@
 {
 "name": "Captured Memory 12",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_011",
+"flag": "IsPlayed_Demo137_0",
+"min": 1,
 "hash": 484174985,
 "dlc": false,
 "pos": null,
@@ -39220,19 +39232,10 @@
 "spot_at": "Wetland Stable"
 },
 {
-"name": "Captured Memory 13",
-"category": "Memory",
-"flag": "IsGet_MemoryPhoto_012",
-"hash": 2245180723,
-"dlc": false,
-"pos": null,
-"plateau": false,
-"region": -1
-},
-{
 "name": "Captured Memory 14",
 "category": "Memory",
-"flag": "IsGet_MemoryPhoto_013",
+"flag": "IsPlayed_Demo138_0",
+"min": 1,
 "hash": 4074081701,
 "dlc": false,
 "pos": null,

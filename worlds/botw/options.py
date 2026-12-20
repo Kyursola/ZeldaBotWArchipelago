@@ -73,7 +73,7 @@ class Towers(DefaultOnToggle):
 
 
 class Memories(DefaultOnToggle):
-    """Each captured memory is a check."""
+    """Each memory remembered at its place is a check."""
     display_name = "Memories"
 
 

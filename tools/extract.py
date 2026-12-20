@@ -226,8 +226,12 @@ for key, nm in BEASTS.items():
 
 # --- memories (pulling the Master Sword is the quest The Hero's Sword: its own flag also goes on when the sword is
 # received from the multiworld) ---
-for n in range(18):
-    add(f"Captured Memory {n + 1}", "Memory", f"IsGet_MemoryPhoto_{n:03d}")
+# A memory is done when its scene has played. Its album photo's flag isn't that: Purah puts the first twelve in the album
+# at once (Demo032_0), and 008 is on from a new game's start. The photo's flag still gives the check its id (the client
+# reads "flag >= min"). Photo 012 is set by nothing in the game files and has no scene: no check.
+for n in [*range(12), 13]:
+    locs.append(dict(name=f"Captured Memory {n + 1}", category="Memory", flag=f"IsPlayed_Demo{126 + min(n, 12)}_0",
+                     min=1, hash=zlib.crc32(f"IsGet_MemoryPhoto_{n:03d}".encode()), dlc=False, pos=None, photo=n))
 
 # --- quests: the flag of the last step = done ---
 qname = {}
@@ -445,7 +449,7 @@ beast_at = {m["MessageID"]: (m["Translate"]["X"], m["Translate"]["Z"]) for m in 
             if m.get("WarpDestMapName", "").startswith("MainFieldDungeon/Remains")}
 quest_by = {q["Name"]: q for q in quests}
 SPOT_WHO = {"Seek Out Impa": "Npc_Kakariko001"}  # (given on the plateau, done at Impa's)
-# album photo -> about where (the RememberTag nearest is the spot); 012 is set by nothing in the game files
+# album photo -> about where (the RememberTag nearest is the spot)
 MEMORY_AT = {0: (-254, -98), 1: (-681, 1224), 2: (-3501, -421), 3: (-3193, 2536), 4: (1417, -1538), 5: (-1091, -1302),
              6: (-1612, 688), 7: (173, 1935), 8: (-364, -996), 9: (3744, -2656), 10: (3143, 1148), 11: (701, 434),
              13: (1984, 1913)}
@@ -479,10 +483,9 @@ for l in locs:
     elif l["pos"]:
         pass
     elif l["category"] == "Memory":
-        n = int(l["flag"][-3:])
-        if n in MEMORY_AT:
-            spot = nearest(who_all["RememberTag"], *MEMORY_AT[n])
-            assert (spot[0] - MEMORY_AT[n][0]) ** 2 + (spot[1] - MEMORY_AT[n][1]) ** 2 < 30 ** 2, l["name"]
+        n = l.pop("photo")
+        spot = nearest(who_all["RememberTag"], *MEMORY_AT[n])
+        assert (spot[0] - MEMORY_AT[n][0]) ** 2 + (spot[1] - MEMORY_AT[n][1]) ** 2 < 30 ** 2, l["name"]
     elif l["category"] == "Hestu":
         spot = nearest(who_all["Npc_OldKorok"], *forest)
     elif l["flag"].startswith("100enemy_"):

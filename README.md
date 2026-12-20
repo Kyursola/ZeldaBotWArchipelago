@@ -229,7 +229,7 @@ The full guide is in [`worlds/botw/docs/setup_en.md`](worlds/botw/docs/setup_en.
 | `shrine_chests` | on | 174 (+18 DLC) | Chests inside shrines are checks |
 | `divine_beast_chests` | on | 35 | Chests inside the Divine Beasts are checks |
 | `towers` | on | 15 | Activating each Sheikah Tower is a check |
-| `memories` | on | 14 | Each captured memory is a check |
+| `memories` | on | 13 | Each memory remembered at its place is a check |
 | `quests` | on | 142 (+11 DLC) | Main, shrine and side quests are checks |
 | `minigames` | off | 17 (+1 DLC) | Races, archery, Snowling bowling... are checks |
 | `hestu` | on | 36 | Hestu's 35 pouch upgrades and his gift are checks (slots become items) |
