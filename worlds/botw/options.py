@@ -182,13 +182,6 @@ class TrapPercentage(Range):
     default = 5
 
 
-class DeathLinkRevivals(DefaultOnToggle):
-    """With DeathLink (turned on in Savage Wind's Options > Archipelago): whether Mipha's Grace and fairies can save Link
-    from a death another player sends, as from any other death. Off: they can't, as when the Yiga catch Link in their
-    hideout."""
-    display_name = "DeathLink Revivals"
-
-
 @dataclass
 class BotWOptions(PerGameCommonOptions):
     goal: Goal
@@ -218,4 +211,3 @@ class BotWOptions(PerGameCommonOptions):
     randomize_small_keys: RandomizeSmallKeys
     randomize_runes_paraglider: RandomizeRunesParaglider
     trap_percentage: TrapPercentage
-    death_link_revivals: DeathLinkRevivals
