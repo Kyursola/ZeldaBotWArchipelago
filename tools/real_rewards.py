@@ -3,7 +3,10 @@ Item, whatever the seed. Which ones are checks, and whose item each holds, only 
 them, leaves in the same files room for each answer, and lists in <overlay>/ap_rewards.txt the bytes that tell them
 apart. Savage Wind (runtime/ap_rewards.c) puts the right ones in as the game reads them:
   - not a check in this seed (chests, Koroks): what the game put there, its own name, picture and words with it
-  - a check with an item of yours: that item's look-alike (tools/own_items.py, Item_AP_<code>)
+  - a check with an item of yours: that item's look-alike (tools/own_items.py, Item_AP_<code>), but not in a shrine's
+    or a Divine Beast's chest: there the Archipelago Item, and the item's own scene when it comes. Ja Baij's room
+    (Dungeon041) was not drawn, on every visit, with a look-alike of yours in each of its chests (Item_AP_5N, 1B), and
+    drawn again with the Archipelago Item in both (user play test 2026-12-21); why, not found
   - a check with another player's item: the Archipelago Item (Item_AP_00), as the files have it
 
 ap_rewards.txt, a line each:
@@ -220,9 +223,10 @@ def main(ex, out):
         assert place not in files[rel], (rel, place)
         files[rel][place] = line
 
-    def keep(rel, rows, where):
+    def keep(rel, rows, where, look=True):
+        """look: a check of the player's own shows its look-alike (else the Archipelago Item, the name's bytes kept)"""
         for o, a, r, flag, k in rows:
-            row(rel, where(o), a, r, crc(flag), *(("N", k, crc(flag)) if k is not None else ()))
+            row(rel, where(o), a, r, crc(flag), *(("N", k, crc(flag)) if k is not None and look else ()))
 
     def size_name(rel):
         rel = ("Aoc/0010/" + rel[len("aoc/0010/"):]) if rel.startswith("aoc/0010/") else rel
@@ -286,8 +290,8 @@ def main(ex, out):
                 grown[size_name(pre + k)] = len(new) - len(now)
             if todo:
                 put(out, rel, data)
-                for k, rows in todo.items():
-                    keep(rel, rows, lambda o, b=sarc_at(data, k): b + stored(o))
+                for k, rows in todo.items():  # (no look-alike in there: see the top)
+                    keep(rel, rows, lambda o, b=sarc_at(data, k): b + stored(o), look=False)
             break
     want = {f for f, l in BY_FLAG.items() if "Chest" in l["category"]}
 
