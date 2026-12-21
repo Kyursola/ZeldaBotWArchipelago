@@ -468,10 +468,10 @@ index 0000000..f704b43
 +}
 diff --git a/runtime/ap_rewards.c b/runtime/ap_rewards.c
 new file mode 100644
-index 0000000..4c0c4cc
+index 0000000..c032dec
 --- /dev/null
 +++ b/runtime/ap_rewards.c
-@@ -0,0 +1,470 @@
+@@ -0,0 +1,446 @@
 +// Archipelago: what a chest, a Korok, a shrine, a shop's shelf... shows. The overlay's files all name the Archipelago
 +// Item; its ap_rewards.txt (botw_ap tools/real_rewards.py, which says what its lines are) lists the bytes that name
 +// something else there. As the game reads a file, they are made to say
@@ -493,7 +493,7 @@ index 0000000..4c0c4cc
 +#include <sys/stat.h>
 +#include <zlib.h>
 +
-+#include "memscan.h"
++#include "kernel.h"
 +#include "paths.h"
 +#include "platform.h"
 +#include "rt.h"
@@ -764,12 +764,13 @@ index 0000000..4c0c4cc
 +
 +typedef struct { File *x; uint8_t head[64]; uint64_t size; int hits, put; } Target;
 +
-+// Is it at p: its start as the file has it, all there, and a byte it may have at every place?
++// Is it at p: its start as the file has it, all there, and a byte it may have at every place? (Inside the game's heap,
++// and no memory query: on Windows each one over the guest window held up the renderer's write-watch query, and one per
++// flow found - every event loaded - made the game fall to 2.5-15 fps for 3-4 s at every shrine monk and rune terminal,
++// user report 2026-12-21. A page of the heap that isn't committed is when touched: platform/windows.c lazy_commit.)
 +static bool holds(const uint8_t *p, const Target *t) {
-+    uint64_t a = (uint64_t)(uintptr_t)p, e = a + t->size, b = 0, c = 0;
-+    if (a < HEAP_BASE || e > HEAP_BASE + HEAP_MAX) return false;
-+    for (uint64_t at = a; at < e; at = c)
-+        if (!plat_committed_range(at, e, &b, &c) || b > at || c <= at) return false;
++    uint64_t a = (uint64_t)(uintptr_t)p, e = a + t->size;
++    if (a < HEAP_BASE || e > HEAP_BASE + kernel_heap_size()) return false;
 +    if (t->x->kind == FLOW) {  // ("BFEVFL", its size at 0x1c, its name where 0x10 says)
 +        uint32_t name, size;
 +        memcpy(&name, p + 0x10, 4), memcpy(&size, p + 0x1c, 4);
@@ -805,28 +806,6 @@ index 0000000..4c0c4cc
 +        for (int i = 0; k < ns && i < n; i++)
 +            if (!memcmp(t[i].head, (const void *)(uintptr_t)q, 8) && holds((const uint8_t *)(uintptr_t)q, &t[i]))
 +                write_in((uint8_t *)(uintptr_t)q, &t[i]);
-+    }
-+}
-+
-+// The same in the pages of [a, e) that are in RAM: an event's flow is in use as it starts, so its pages are. Reading
-+// the whole heap made Windows give a page of RAM to each one the game never touched (gigabytes of its 6 GB), and the
-+// game's frames waited for that: 2.5-15 fps for 3-4 s at every shrine monk and rune terminal (user report 2026-12-21)
-+static void scan_in_ram(uint64_t a, uint64_t e, Target *t, int n, const uint32_t *starts, int ns) {
-+    static uint8_t in_ram[4096];  // (under memory()'s lock)
-+    for (uint64_t p = a & ~4095ull; p < e;) {
-+        size_t np = (size_t)((e - p + 4095) / 4096);
-+        if (np > sizeof in_ram) np = sizeof in_ram;
-+        uint64_t end = p + np * 4096 < e ? p + np * 4096 : e;
-+        if (!ms_resident(p, np, in_ram)) {  // (the OS can't say: all of it)
-+            scan(p < a ? a : p, end, e, t, n, starts, ns);
-+        } else {
-+            for (size_t i = 0, j; i < np; i = j) {
-+                for (j = i + 1; j < np && in_ram[j] == in_ram[i]; j++) {}
-+                uint64_t s = p + i * 4096, f = p + j * 4096;
-+                if (in_ram[i]) scan(s < a ? a : s, f < e ? f : e, e, t, n, starts, ns);
-+            }
-+        }
-+        p += np * 4096;
 +    }
 +}
 +
@@ -866,10 +845,7 @@ index 0000000..4c0c4cc
 +        if (k == ns && ns < 8) starts[ns++] = h;
 +    }
 +    uint64_t a, e, top = HEAP_BASE + HEAP_MAX, t0 = plat_now_ns();
-+    for (uint64_t at = HEAP_BASE; n && plat_committed_range(at, top, &a, &e); at = e) {
-+        if (rel) scan_in_ram(a, e, t, n, starts, ns);  // (an event, in play)
-+        else scan(a, e, e, t, n, starts, ns);  // (a new seed's answer: once, at the connection)
-+    }
++    for (uint64_t at = HEAP_BASE; n && plat_committed_range(at, top, &a, &e); at = e) scan(a, e, e, t, n, starts, ns);
 +    double ms = (double)(plat_now_ns() - t0) / 1e6;
 +    for (int i = 0; i < n; i++) {
 +        if (is_unit(t[i].x)) { units += t[i].hits, changed += t[i].put; continue; }
