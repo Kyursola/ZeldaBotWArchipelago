@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Générateur de YAML - Breath of the Wild (Savage Wind) Archipelago</title>
+<!--
+  Builds the player YAML for the "Breath of the Wild Savage Wind" world. One file, no network: open it in a browser.
+  The options and their defaults are worlds/botw/options.py's; the check counts come from worlds/botw/data/locations.json
+  (2026-12-21), filtered the way BotWWorld.active_locations() does (DLC, Master Mode, small keys, shop types).
+  When an option is added or a count changes there, change OPTIONS or GROUPS below too.
+-->
+<style>
+  :root {
+    --bg: #0e1316; --panel: #151c21; --panel2: #1a232a; --line: #26343d; --text: #e4edf1; --muted: #8ea2ac;
+    --accent: #4cc3e0; --accent-dim: #1f4f5c; --on: #5fd39a; --warn: #e9b44c; --code: #0b1013; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 28px 32px 18px; border-bottom: 1px solid var(--line);
+           background: linear-gradient(180deg, #13202a 0%, var(--bg) 100%); }
+  header h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: .2px; }
+  header p { margin: 6px 0 0; color: var(--muted); max-width: 900px; }
+  .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 520px); gap: 24px; padding: 24px 32px 48px; }
+  @media (max-width: 1050px) { .wrap { grid-template-columns: 1fr; padding: 16px; } header { padding: 20px 16px 14px; } }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 18px; }
+  section.card > h2 { margin: 0; padding: 14px 18px; font-size: 13px; letter-spacing: 1.4px; text-transform: uppercase;
+                      color: var(--accent); border-bottom: 1px solid var(--line); }
+  .note { padding: 10px 18px; color: var(--muted); font-size: 13.5px; border-bottom: 1px solid var(--line); }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 18px; padding: 13px 18px;
+         border-bottom: 1px solid var(--line); align-items: center; }
+  .row:last-child { border-bottom: 0; }
+  .row.off { opacity: .45; }
+  .row .label { font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row .key { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); font-weight: 400; }
+  .row .desc { grid-column: 1 / -1; color: var(--muted); font-size: 13.5px; }
+  .badge { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--accent-dim);
+           color: #bfeefa; white-space: nowrap; }
+  .badge.zero { background: #2a2f33; color: var(--muted); }
+  .warn { grid-column: 1 / -1; color: var(--warn); font-size: 13px; }
+  /* switch */
+  .switch { position: relative; width: 46px; height: 26px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+  .switch span { position: absolute; inset: 0; border-radius: 999px; background: #2b363e; border: 1px solid #3a4851;
+                 transition: background .15s; }
+  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+                        background: #c9d6dc; transition: transform .15s; }
+  .switch input:checked + span { background: var(--on); border-color: var(--on); }
+  .switch input:checked + span::after { transform: translateX(20px); background: #fff; }
+  .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  select, input[type=text], input[type=number] {
+    background: var(--panel2); color: var(--text); border: 1px solid #34434d; border-radius: 7px; padding: 7px 10px;
+    font: inherit; }
+  input[type=text] { width: 100%; }
+  input[type=number] { width: 74px; text-align: right; }
+  select:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .range { display: flex; gap: 10px; align-items: center; }
+  .range input[type=range] { width: 190px; accent-color: var(--accent); }
+  .field { padding: 13px 18px; border-bottom: 1px solid var(--line); }
+  .field label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .field .desc { color: var(--muted); font-size: 13.5px; margin-top: 6px; }
+  .checks { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .checks label { display: flex; gap: 8px; align-items: flex-start; background: var(--panel2); border: 1px solid #2c3a43;
+                  border-radius: 8px; padding: 8px 10px; cursor: pointer; font-size: 14px; }
+  .checks input { accent-color: var(--on); margin-top: 3px; }
+  .checks small { display: block; color: var(--muted); font-size: 12.5px; }
+  /* right column */
+  aside { position: sticky; top: 16px; align-self: start; }
+  @media (max-width: 1050px) { aside { position: static; } }
+  .total { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px;
+           margin-bottom: 14px; display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap; }
+  .total b { font-size: 34px; line-height: 1; color: #fff; }
+  .total span { color: var(--muted); }
+  .total .split { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  button, .filebtn { font: inherit; font-size: 14px; border-radius: 8px; padding: 8px 14px; cursor: pointer;
+                     border: 1px solid #34434d; background: var(--panel2); color: var(--text); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #062029; font-weight: 650; }
+  button:hover, .filebtn:hover { filter: brightness(1.12); }
+  .filebtn input { display: none; }
+  pre { margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px;
+        font: 12.5px/1.55 ui-monospace, Consolas, monospace; color: #d6e3e8; overflow: auto; max-height: calc(100vh - 230px);
+        white-space: pre; }
+  pre .c { color: #6f8792; }
+  pre .k { color: #8fd8ee; }
+  pre .v { color: #f0d58c; }
+  #msg { min-height: 20px; font-size: 13px; color: var(--on); margin: 6px 2px 0; }
+  #msg.bad { color: var(--warn); }
+  .help { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px;
+          color: var(--muted); font-size: 13.5px; margin-top: 14px; }
+  .help b { color: var(--text); }
+  code { font: 12.5px ui-monospace, Consolas, monospace; background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Générateur de YAML - Breath of the Wild (Savage Wind) Archipelago</h1>
+  <p>Choisis tes options : le YAML se met à jour à droite, avec le nombre de checks de ta partie. Copie-le ou
+     télécharge-le, puis donne-le au générateur d'Archipelago.</p>
+</header>
+
+<div class="wrap">
+  <main id="form"></main>
+  <aside>
+    <div class="total"><b id="total">0</b><span>checks dans ta partie</span><div class="split" id="split"></div></div>
+    <div class="buttons">
+      <button class="primary" id="download">Télécharger le .yaml</button>
+      <button id="copy">Copier</button>
+      <label class="filebtn">Importer un YAML<input type="file" id="import" accept=".yaml,.yml,.txt"></label>
+      <button id="reset">Valeurs par défaut</button>
+    </div>
+    <pre id="yaml" aria-label="YAML généré"></pre>
+    <div id="msg" role="status"></div>
+    <div class="help">
+      <b>Ensuite :</b> mets le fichier dans <code>C:\ProgramData\Archipelago\Players</code> et lance
+      <code>ArchipelagoGenerate.exe</code>, ou envoie-le à la personne qui génère la partie. Le générateur doit avoir
+      l'apworld de ce mod (<code>botwsw.apworld</code> dans <code>custom_worlds</code>).<br><br>
+      <b>DeathLink</b> ne se règle pas ici : il s'active dans le jeu, <b>Options &gt; Archipelago</b>.
+    </div>
+  </aside>
+</div>
+
+<script>
+"use strict";
+const GAME = "Breath of the Wild Savage Wind";
+
+// [category, DLC only, Master Mode only, a small key's chest, shop type, how many] (worlds/botw/data/locations.json)
+const GROUPS = [
+  ["Boss",0,0,0,"",84], ["Boss",1,0,0,"",2], ["Chest",0,0,0,"",1188], ["Chest",0,1,0,"",117], ["Chest",1,0,0,"",4],
+  ["Compendium",0,0,0,"",384], ["Compendium",0,1,0,"",4], ["Compendium",1,0,0,"",4], ["Divine Beast",0,0,0,"",4],
+  ["Divine Beast Chest",0,0,0,"",35], ["Hestu",0,0,0,"",36], ["Korok",0,0,0,"",900], ["Location",0,0,0,"",303],
+  ["Location",1,0,0,"",16], ["Main Quest",0,0,0,"",13], ["Main Quest",1,0,0,"",6], ["Memory",0,0,0,"",13],
+  ["Minigame",0,0,0,"",17], ["Minigame",1,0,0,"",1], ["Rune Terminal",0,0,0,"",4], ["Rune Upgrade",0,0,0,"",3],
+  ["Shop",0,0,0,"Beedle",79], ["Shop",0,0,0,"Kilton and Tech Labs",23], ["Shop",0,0,0,"Town Shops",221],
+  ["Shop",0,0,0,"Traveling Merchants",127], ["Shrine",0,0,0,"",120], ["Shrine",1,0,0,"",16],
+  ["Shrine Chest",0,0,0,"",174], ["Shrine Chest",0,0,1,"",12], ["Shrine Chest",1,0,0,"",18], ["Shrine Chest",1,0,1,"",1],
+  ["Shrine Quest",0,0,0,"",42], ["Shrine Quest",1,0,0,"",1], ["Side Quest",0,0,0,"",87], ["Side Quest",1,0,0,"",4],
+  ["Tower",0,0,0,"",15],
+];
+// category -> the option that turns it on (worlds/botw/__init__.py CATEGORY_OPTION); the others are always checks
+const CATEGORY_OPTION = {"Korok": "koroks", "Chest": "chests", "Shrine Chest": "shrine_chests",
+  "Divine Beast Chest": "divine_beast_chests", "Tower": "towers", "Memory": "memories", "Main Quest": "quests",
+  "Shrine Quest": "quests", "Side Quest": "quests", "Minigame": "minigames", "Hestu": "hestu", "Shop": "shop_sanity",
+  "Compendium": "compendium", "Boss": "boss_sanity", "Location": "location_sanity"};
+
+const SHOP_TYPES = [
+  ["Town Shops", "Boutiques des villes", "villages, cité Gerudo, bazar Kara Kara, Euzero, forêt Korogu"],
+  ["Beedle", "Terry", "à chaque relais"],
+  ["Kilton and Tech Labs", "Kilton et labos", "Kilton et le four antique du labo d'Akkala"],
+  ["Traveling Merchants", "Marchands ambulants", "sur les routes : ils vont et viennent, difficiles à retrouver"],
+];
+
+// The options, in the order of the YAML. t: toggle, c: choice, r: range, s: shop types.
+// yaml: the comment written after it in the file (as in the user's own YAML)
+const SECTIONS = [
+  {title: "Objectif", yaml: "OBJECTIF", options: [
+    {key: "goal", t: "c", def: "calamity_ganon", label: "Objectif",
+     choices: [["calamity_ganon", "Battre Ganon"], ["divine_beasts", "Libérer les 4 Créatures divines"]],
+     desc: "Ce qui fait gagner. Avec les Créatures divines, battre Ganon ne compte plus. Les conditions ci-dessous s'ajoutent dans les deux cas.",
+     yaml: "calamity_ganon = battre Ganon | divine_beasts = libérer les 4 Créatures divines"},
+    {key: "goal_shrines", t: "r", min: 0, max: 120, def: 0, label: "Sanctuaires à terminer",
+     desc: "Nombre de sanctuaires (sur 120) à terminer en plus pour l'objectif.", yaml: "Sanctuaires à terminer en plus (0 à 120)"},
+    {key: "required_champion_powers", t: "r", min: 0, max: 4, def: 4, label: "Pouvoirs des Prodiges requis",
+     desc: "Combien de pouvoirs des Prodiges (Prière de Mipha, Protection de Daruk, Rafale de Revali, Colère d'Urbosa) il faut avoir reçus avant que battre Ganon compte.",
+     yaml: "Pouvoirs des Prodiges à recevoir avant Ganon (0 à 4)"},
+    {key: "goal_needs_master_sword", t: "t", def: false, label: "Il faut l'Épée de légende",
+     desc: "L'objectif demande aussi l'objet Épée de légende.", yaml: "Il faut aussi l'épée de légende"},
+    {key: "goal_needs_divine_beasts", t: "t", def: false, label: "Il faut les Créatures divines",
+     desc: "L'objectif demande aussi les 4 Créatures divines libérées. Le sanctuaire du château reste scellé tant que les conditions ne sont pas remplies.",
+     yaml: "Il faut aussi libérer les 4 Créatures divines"},
+    {key: "master_sword_hearts", t: "r", min: 10, max: 12, def: 10, label: "Cœurs avant l'Épée de légende",
+     desc: "Réceptacles de cœur du multiworld que la logique attend avant le check de l'Épée de légende (le jeu demande 13 cœurs, soit 10 de plus).",
+     yaml: "Réceptacles de coeur prévus avant l'épée de légende (10 à 12)"},
+  ]},
+  {title: "Checks (ce qui donne un objet Archipelago)", yaml: "CHECKS (ce qui donne un objet Archipelago)",
+   note: "always", options: [
+    {key: "koroks", t: "t", def: true, cats: ["Korok"], label: "Noix korogu", desc: "Les 900 noix korogu.", yaml: "noix korogu"},
+    {key: "chests", t: "t", def: true, cats: ["Chest"], label: "Coffres du monde ouvert", desc: "Les coffres d'Hyrule hors sanctuaires et Créatures divines.", yaml: "coffres du monde ouvert"},
+    {key: "shrine_chests", t: "t", def: true, cats: ["Shrine Chest"], label: "Coffres des sanctuaires", desc: "Les coffres à l'intérieur des sanctuaires.", yaml: "coffres de sanctuaires"},
+    {key: "divine_beast_chests", t: "t", def: true, cats: ["Divine Beast Chest"], label: "Coffres des Créatures divines", desc: "Les coffres à l'intérieur des 4 Créatures divines.", yaml: "coffres des Créatures divines"},
+    {key: "towers", t: "t", def: true, cats: ["Tower"], label: "Tours Sheikah", desc: "Activer chaque tour.", yaml: "tours"},
+    {key: "memories", t: "t", def: true, cats: ["Memory"], label: "Souvenirs", desc: "Chaque souvenir retrouvé à son endroit.", yaml: "souvenirs"},
+    {key: "quests", t: "t", def: true, cats: ["Main Quest", "Shrine Quest", "Side Quest"], label: "Quêtes", desc: "Quêtes principales, quêtes de sanctuaire et quêtes annexes.", yaml: "quêtes"},
+    {key: "hestu", t: "t", def: true, cats: ["Hestu"], label: "Noïa", desc: "Ses 35 agrandissements et son cadeau : lui donner des noix korogu envoie un check au lieu d'ajouter un emplacement. Les emplacements d'armes, d'arcs et de boucliers viennent du multiworld dans tous les cas, et 441 noix korogu s'ajoutent aux objets à trouver.", yaml: "échanges avec Noïa (ajoute 441 noix korogu aux objets à trouver)"},
+    {key: "minigames", t: "t", def: false, cats: ["Minigame"], label: "Mini-jeux", desc: "Courses, tir à l'arc, bowling de boules de neige...", yaml: "mini-jeux"},
+    {key: "compendium", t: "t", def: false, cats: ["Compendium"], label: "Encyclopédie", desc: "Chaque entrée de l'encyclopédie photographiée. Dans la logique, il faut l'appareil photo, donné par Pru'ha au labo de Cocorico.", yaml: "photos de l'encyclopédie"},
+    {key: "boss_sanity", t: "t", def: false, cats: ["Boss"], label: "Boss du monde ouvert", desc: "Vaincre chaque Hinox, Stalhinox, Lithorok et Moldarquor (et les deux boss de l'Ode aux Prodiges).", yaml: "boss du monde ouvert (Hinox, Lithorok, Moldarquor...)"},
+    {key: "location_sanity", t: "t", def: false, cats: ["Location"], label: "Lieux de la carte", desc: "Découvrir chaque lieu nommé (quand son nom s'affiche la première fois).", yaml: "lieux à découvrir sur la carte"},
+    {key: "shop_sanity", t: "t", def: false, cats: ["Shop"], label: "Boutiques", desc: "La première fois que tu achètes chaque article d'un marchand, c'est un check. Tu reçois quand même ce que tu as acheté.", yaml: "Articles des boutiques (les types choisis ci-dessous)", noCount: true},
+    {key: "shop_types", t: "s", def: ["Town Shops", "Beedle", "Kilton and Tech Labs"], label: "Boutiques comptées",
+     desc: "Avec les boutiques activées : lesquelles comptent. Un article qui n'est pas un check se vend normalement.",
+     yaml: "Boutiques comptées si shop_sanity est activé"},
+  ]},
+  {title: "Contenu", yaml: "CONTENU", options: [
+    {key: "dlc", t: "t", def: false, label: "Ode aux Prodiges (DLC 2)", desc: "Ses sanctuaires, quêtes et coffres deviennent des checks (il faut avoir le DLC 2). Dans la logique, ils demandent les 4 pouvoirs des Prodiges.", yaml: "Ode aux Prodiges : sanctuaires, quêtes et coffres en plus"},
+    {key: "master_mode", t: "t", def: false, label: "Mode Expert", desc: "À activer seulement si tu joues en mode Expert : ses 117 coffres en plus deviennent des checks.", yaml: "À activer seulement si tu joues en mode Expert (117 coffres en plus)"},
+  ]},
+  {title: "Difficulté et logique", yaml: "DIFFICULTÉ ET LOGIQUE", options: [
+    {key: "randomize_runes_paraglider", t: "t", def: true, label: "Modules et paravoile mélangés",
+     desc: "Bombe, Magnétisme, Stasis, Cryonis et la paravoile sont des objets du multiworld. Désactivé : chaque sanctuaire du plateau donne son module et le vieil homme la paravoile, comme dans le jeu de base.",
+     yaml: "Modules et paravoile mélangés (false = donnés normalement sur le plateau)"},
+    {key: "randomize_small_keys", t: "t", def: false, label: "Petites clés mélangées",
+     desc: "Les petites clés des 13 sanctuaires à porte verrouillée sont des objets du multiworld, et leurs coffres deviennent des checks.",
+     yaml: "Petites clés de 13 sanctuaires mélangées"},
+    {key: "region_lock", t: "t", def: false, label: "Régions verrouillées",
+     desc: "Hyrule s'ouvre région par région depuis le plateau du Prélude : chacune des 15 zones des tours s'ouvre avec sa carte reçue du multiworld (14 cartes). Une région verrouillée est cachée dans le brouillard et Link est renvoyé s'il y entre.",
+     yaml: "Hyrule s'ouvre région par région avec des cartes à recevoir"},
+    {key: "rune_logic", t: "c", def: "precise", label: "Logique des modules",
+     choices: [["precise", "Précise"], ["strict", "Stricte"]],
+     desc: "Précise : chaque coffre et noix korogu hors du plateau demande seulement les modules dont il a besoin. Stricte : les 4 modules pour tous, au cas où.",
+     yaml: "precise = chaque check demande le strict nécessaire | strict = les 4 modules partout"},
+    {key: "trap_percentage", t: "r", min: 0, max: 50, def: 5, label: "Pièges (%)",
+     desc: "Part des objets secondaires qui sont des pièges : orage, blizzard, minuit, téléportation interdite, moitié des cœurs, vol d'une arme, lune de sang...",
+     yaml: "Part de pièges parmi les objets secondaires (0 à 50)"},
+  ]},
+  {title: "Options Archipelago générales", yaml: "ARCHIPELAGO", options: [
+    {key: "progression_balancing", t: "r", min: 0, max: 99, def: 50, label: "Équilibrage de la progression",
+     desc: "Avance les objets importants dans la partie pour moins attendre les autres joueurs (0 = non, 50 = normal, 99 = au maximum).",
+     yaml: "0 à 99 (50 par défaut)"},
+    {key: "accessibility", t: "c", def: "full", label: "Accessibilité",
+     choices: [["full", "Tous les lieux"], ["minimal", "Minimale"]],
+     desc: "Tous les lieux : chaque check reste atteignable. Minimale : seul l'objectif est garanti, certains checks peuvent devenir inatteignables.",
+     yaml: "full = tous les lieux atteignables | minimal = seul l'objectif est garanti"},
+  ]},
+];
+const OPTIONS = SECTIONS.flatMap(s => s.options);
+const BY_KEY = Object.fromEntries(OPTIONS.map(o => [o.key, o]));
+const STORE = "botw-ap-yaml-v1";
+
+let state = defaults();
+
+function defaults() {
+  const s = {name: "", description: ""};
+  for (const o of OPTIONS) s[o.key] = Array.isArray(o.def) ? [...o.def] : o.def;
+  return s;
+}
+
+// The locations of these categories that are checks with these options, whatever the categories' own toggles say
+function count(s, cats) {
+  let n = 0;
+  for (const [cat, dlc, mm, key, shop, k] of GROUPS) {
+    if (cats && !cats.includes(cat)) continue;
+    if (dlc && !s.dlc) continue;
+    if (mm && !s.master_mode) continue;
+    if (key && !s.randomize_small_keys) continue;
+    if (cat === "Shop" && !s.shop_types.includes(shop)) continue;
+    if (!cats && CATEGORY_OPTION[cat] && !s[CATEGORY_OPTION[cat]]) continue;
+    n += k;
+  }
+  return n;
+}
+
+const el = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else if (k.startsWith("on")) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of kids) if (c != null) e.append(c);
+  return e;
+};
+
+function build() {
+  const form = document.getElementById("form");
+  form.textContent = "";
+  const who = el("section", {class: "card"}, el("h2", {text: "Joueur"}));
+  const name = el("input", {type: "text", id: "name", maxlength: "16", placeholder: "Ton nom de slot", autocomplete: "off"});
+  name.value = state.name;
+  name.oninput = () => { state.name = name.value; update(); };
+  const desc = el("input", {type: "text", id: "description", placeholder: "Facultatif"});
+  desc.value = state.description;
+  desc.oninput = () => { state.description = desc.value; update(); };
+  who.append(
+    el("div", {class: "field"}, el("label", {for: "name", text: "Nom du slot"}), name,
+       el("div", {class: "desc", text: "16 caractères au plus. C'est le nom à remettre dans le jeu pour se connecter."}),
+       el("div", {class: "warn", id: "name-warn"})),
+    el("div", {class: "field"}, el("label", {for: "description", text: "Description"}), desc));
+  form.append(who);
+
+  for (const sec of SECTIONS) {
+    const card = el("section", {class: "card"}, el("h2", {text: sec.title}));
+    if (sec.note === "always")
+      card.append(el("div", {class: "note", id: "always"}));
+    for (const o of sec.options) card.append(row(o));
+    form.append(card);
+  }
+}
+
+function row(o) {
+  const r = el("div", {class: "row", id: "row-" + o.key});
+  const label = el("div", {class: "label"}, el("span", {text: o.label}), el("span", {class: "key", text: o.key}));
+  if (o.cats && !o.noCount) label.append(el("span", {class: "badge", id: "n-" + o.key}));
+  let ctl;
+  if (o.t === "t") {
+    const box = el("input", {type: "checkbox", id: "c-" + o.key, "aria-label": o.label});
+    box.checked = state[o.key];
+    box.onchange = () => { state[o.key] = box.checked; update(); };
+    ctl = el("label", {class: "switch"}, box, el("span"));
+  } else if (o.t === "c") {
+    ctl = el("select", {id: "c-" + o.key, "aria-label": o.label});
+    for (const [v, t] of o.choices) ctl.append(el("option", {value: v, text: t}));
+    ctl.value = state[o.key];
+    ctl.onchange = () => { state[o.key] = ctl.value; update(); };
+  } else if (o.t === "r") {
+    const slider = el("input", {type: "range", min: o.min, max: o.max, step: 1, "aria-label": o.label});
+    const num = el("input", {type: "number", min: o.min, max: o.max, step: 1, id: "c-" + o.key, "aria-label": o.label});
+    slider.value = num.value = state[o.key];
+    slider.oninput = () => { num.value = slider.value; state[o.key] = +slider.value; update(); };
+    num.oninput = () => {
+      const v = Math.round(+num.value);
+      if (num.value !== "" && Number.isFinite(v)) { state[o.key] = Math.min(o.max, Math.max(o.min, v)); slider.value = state[o.key]; update(); }
+    };
+    num.onblur = () => { num.value = state[o.key]; };
+    ctl = el("div", {class: "range"}, slider, num);
+  }
+  if (o.t === "s") {
+    r.append(label);
+    const boxes = el("div", {class: "checks"});
+    for (const [v, t, d] of SHOP_TYPES) {
+      const box = el("input", {type: "checkbox", value: v});
+      box.checked = state.shop_types.includes(v);
+      box.onchange = () => {
+        state.shop_types = SHOP_TYPES.map(x => x[0]).filter(x => x === v ? box.checked : state.shop_types.includes(x));
+        update();
+      };
+      boxes.append(el("label", {}, box, el("span", {}, document.createTextNode(t + " "),
+        el("span", {class: "badge", id: "shop-" + v.replace(/\W/g, "")}), el("small", {text: d}))));
+    }
+    r.append(el("div", {class: "desc", text: o.desc}), boxes, el("div", {class: "warn", id: "w-" + o.key}));
+    return r;
+  }
+  r.append(label, ctl, el("div", {class: "desc", text: o.desc}), el("div", {class: "warn", id: "w-" + o.key}));
+  return r;
+}
+
+function setBadge(id, n) {
+  const b = document.getElementById(id);
+  if (!b) return;
+  b.textContent = n + (n > 1 ? " checks" : " check");
+  b.classList.toggle("zero", n === 0);
+}
+
+function update() {
+  const s = state;
+  for (const o of OPTIONS) if (o.cats && !o.noCount) setBadge("n-" + o.key, count({...s, shop_types: SHOP_TYPES.map(x => x[0])}, o.cats));
+  for (const [v] of SHOP_TYPES) setBadge("shop-" + v.replace(/\W/g, ""), count({...s, shop_types: [v]}, ["Shop"]));
+  const always = count(s, ["Shrine", "Rune Terminal", "Rune Upgrade", "Divine Beast"]);
+  document.getElementById("always").textContent =
+    `Toujours des checks : les ${s.dlc ? 136 : 120} sanctuaires, les 4 bornes des modules, leurs 3 améliorations et les 4 Créatures divines (${always}).`;
+  document.getElementById("row-shop_types").classList.toggle("off", !s.shop_sanity);
+
+  const warn = (k, t) => { const w = document.getElementById("w-" + k); if (w) w.textContent = t || ""; };
+  warn("shop_types", s.shop_sanity && !s.shop_types.length ? "Aucune boutique cochée : les boutiques ne donneront aucun check." : "");
+  warn("goal_needs_divine_beasts", s.goal === "divine_beasts" && s.goal_needs_divine_beasts ? "Déjà le cas avec l'objectif « Créatures divines »." : "");
+  warn("dlc", s.dlc ? "Il faut avoir le DLC 2 (Ode aux Prodiges) installé dans le jeu." : "");
+  warn("master_mode", s.master_mode ? "Seulement si ta partie est en mode Expert : sinon ces 117 coffres n'existent pas." : "");
+  warn("required_champion_powers", s.goal === "divine_beasts" ? "Ne compte que pour l'objectif « Battre Ganon »." : "");
+  document.getElementById("name-warn").textContent = s.name.trim() ? "" : "Mets un nom de slot avant de générer.";
+
+  const total = count(s);
+  document.getElementById("total").textContent = total.toLocaleString("fr-FR");
+  const parts = [];
+  for (const sec of SECTIONS) for (const o of sec.options)
+    if (o.cats && s[o.key]) { const n = count(s, o.cats); if (n) parts.push(`${o.label} ${n}`); }
+  parts.unshift(`base ${always}`);
+  document.getElementById("split").textContent = parts.join(" · ");
+
+  render();
+  try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) { /* (a file:// page may have no storage) */ }
+}
+
+// ---- the YAML ----
+function q(v) {
+  if (typeof v !== "string") return String(v);
+  if (v === "" || !/^[A-Za-z0-9_][A-Za-z0-9 _.\-'éèêàçùôîÉ]*$/.test(v) || /\s$/.test(v) ||
+      /^(true|false|yes|no|on|off|null|y|n)$/i.test(v) || /^[0-9.+-]+$/.test(v))
+    return '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+  return v;
+}
+const pad = (s, n) => s + " ".repeat(Math.max(1, n - s.length));
+
+function yamlLines() {
+  const s = state, L = [];
+  L.push(["c", "# ===== Breath of the Wild (Savage Wind) - Archipelago ====="]);
+  L.push(["c", "# Fait avec le générateur de YAML (docs/generateur-yaml.html). true = activé, false = désactivé."]);
+  L.push(["", ""]);
+  L.push(["kv", "", "name", q(s.name.trim() || "Joueur"), "Ton nom de slot (à remettre dans le jeu pour te connecter)"]);
+  if (s.description.trim()) L.push(["kv", "", "description", q(s.description.trim()), ""]);
+  L.push(["kv", "", "game", GAME, ""]);
+  L.push(["", ""]);
+  L.push(["k", GAME + ":"]);
+  for (const sec of SECTIONS) {
+    L.push(["", ""]);
+    L.push(["c", `  # ---------- ${sec.yaml} ----------`]);
+    if (sec.note === "always")
+      L.push(["c", `  # Toujours actifs : ${s.dlc ? 136 : 120} sanctuaires, 4 bornes de modules, 3 améliorations de modules, 4 Créatures divines.`]);
+    for (const o of sec.options) {
+      if (o.t === "s") {
+        L.push(["kv", "  ", "shop_types", s.shop_types.length ? "" : "[]", o.yaml]);
+        for (const [v, t] of SHOP_TYPES) {
+          const n = count({...s, shop_types: [v]}, ["Shop"]);
+          if (s.shop_types.includes(v)) L.push(["li", `    - ${v}`, `${t} (${n})`]);
+          else L.push(["c", pad(`    # - ${v}`, 34) + `# ${t} (${n})`]);
+        }
+        continue;
+      }
+      const v = o.t === "t" ? String(s[o.key]) : String(s[o.key]);
+      let note = o.yaml;
+      if (o.cats && !o.noCount) note = `${count({...s, shop_types: SHOP_TYPES.map(x => x[0])}, o.cats)} ${o.yaml}`;
+      L.push(["kv", "  ", o.key, v, note]);
+    }
+  }
+  return L;
+}
+
+function yamlText() {
+  return yamlLines().map(l => {
+    if (l[0] === "kv") { const head = `${l[1]}${l[2]}: ${l[3]}`.replace(/: $/, ":"); return l[4] ? pad(head, 34) + "# " + l[4] : head; }
+    if (l[0] === "li") return pad(l[1], 34) + "# " + l[2];
+    return l[1];
+  }).join("\n") + "\n";
+}
+
+function render() {
+  const pre = document.getElementById("yaml");
+  pre.textContent = "";
+  for (const l of yamlLines()) {
+    if (l[0] === "kv") {
+      const head = `${l[1]}${l[2]}:` + (l[3] !== "" ? " " : "");
+      pre.append(document.createTextNode(l[1]), el("span", {class: "k", text: l[2]}), document.createTextNode(":" + (l[3] !== "" ? " " : "")),
+                 el("span", {class: "v", text: l[3]}));
+      if (l[4]) pre.append(document.createTextNode(" ".repeat(Math.max(1, 34 - head.length - l[3].length))), el("span", {class: "c", text: "# " + l[4]}));
+    } else if (l[0] === "li") {
+      pre.append(document.createTextNode("    - "), el("span", {class: "v", text: l[1].slice(6)}),
+                 document.createTextNode(" ".repeat(Math.max(1, 34 - l[1].length))), el("span", {class: "c", text: "# " + l[2]}));
+    } else if (l[0] === "c") pre.append(el("span", {class: "c", text: l[1]}));
+    else if (l[0] === "k") pre.append(el("span", {class: "k", text: l[1]}));
+    pre.append("\n");
+  }
+}
+
+// ---- import: a YAML of this game, one value per option (weights like {a: 50, b: 50} aren't read) ----
+function importYaml(text) {
+  const s = defaults(), skipped = [];
+  let inGame = false, inShops = false, shops = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\s+#.*$/, "").replace(/^\s*#.*$/, "");
+    if (!line.trim()) continue;
+    const indent = line.match(/^\s*/)[0].length;
+    if (inShops) {
+      const m = line.match(/^\s+-\s+(.+?)\s*$/);
+      if (m && indent > 2) { shops.push(m[1].replace(/^["']|["']$/g, "")); continue; }
+      inShops = false;
+    }
+    if (indent === 0) inGame = line.trim() === GAME + ":";
+    const m = line.match(/^(\s*)([A-Za-z_]+):\s*(.*?)\s*$/);
+    if (!m) continue;
+    const [, , key, val0] = m, val = val0.replace(/^["'](.*)["']$/, "$1");
+    if (indent === 0) {
+      if (key === "name") s.name = val; else if (key === "description") s.description = val;
+      continue;
+    }
+    if (!inGame) continue;
+    if (key === "shop_types") {
+      if (val === "" ) { inShops = true; shops = []; }
+      else if (/^\[(.*)\]$/.test(val)) shops = val.slice(1, -1).split(",").map(x => x.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+      continue;
+    }
+    const o = BY_KEY[key];
+    if (!o) { skipped.push(key); continue; }
+    if (o.t === "t") {
+      if (/^(true|on|yes)$/i.test(val)) s[key] = true; else if (/^(false|off|no)$/i.test(val)) s[key] = false; else skipped.push(key);
+    } else if (o.t === "c") {
+      if (o.choices.some(c => c[0] === val)) s[key] = val; else skipped.push(key);
+    } else if (o.t === "r") {
+      const n = Math.round(+val);
+      if (val !== "" && Number.isFinite(n)) s[key] = Math.min(o.max, Math.max(o.min, n)); else skipped.push(key);
+    }
+  }
+  if (shops) s.shop_types = SHOP_TYPES.map(x => x[0]).filter(x => shops.includes(x));
+  return {s, skipped};
+}
+
+function say(t, bad) { const m = document.getElementById("msg"); m.textContent = t; m.classList.toggle("bad", !!bad); }
+
+document.getElementById("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(yamlText()); say("YAML copié."); }
+  catch (e) {
+    const r = document.createRange(); r.selectNodeContents(document.getElementById("yaml"));
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    say("Copie bloquée par le navigateur : le texte est sélectionné, fais Ctrl+C.", true);
+  }
+};
+document.getElementById("download").onclick = () => {
+  const name = (state.name.trim() || "Joueur").replace(/[^\w\-]+/g, "_");
+  const a = el("a", {href: URL.createObjectURL(new Blob([yamlText()], {type: "text/yaml"})), download: `${name}_BotW.yaml`});
+  document.body.append(a); a.click(); a.remove();
+  say(state.name.trim() ? `Téléchargé : ${name}_BotW.yaml` : "Téléchargé, mais sans nom de slot : mets-en un avant de générer.", !state.name.trim());
+};
+document.getElementById("reset").onclick = () => { state = defaults(); build(); update(); say("Valeurs par défaut remises."); };
+document.getElementById("import").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const {s, skipped} = importYaml(await f.text());
+  state = s; build(); update();
+  say(`${f.name} importé.` + (skipped.length ? ` Pas compris (laissé par défaut) : ${skipped.join(", ")}.` : ""), skipped.length > 0);
+  e.target.value = "";
+};
+
+// (what was chosen last time on this computer, each value checked against its option)
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE) || "null");
+  if (saved && typeof saved === "object") {
+    for (const k of ["name", "description"]) if (typeof saved[k] === "string") state[k] = saved[k].slice(0, k === "name" ? 16 : 200);
+    for (const o of OPTIONS) {
+      const v = saved[o.key];
+      if (o.t === "t" && typeof v === "boolean") state[o.key] = v;
+      else if (o.t === "c" && o.choices.some(c => c[0] === v)) state[o.key] = v;
+      else if (o.t === "r" && Number.isInteger(v)) state[o.key] = Math.min(o.max, Math.max(o.min, v));
+      else if (o.t === "s" && Array.isArray(v)) state[o.key] = SHOP_TYPES.map(x => x[0]).filter(x => v.includes(x));
+    }
+  }
+} catch (e) { /* (nothing saved, or no storage) */ }
+build();
+update();
+</script>
+</body>
+</html>
