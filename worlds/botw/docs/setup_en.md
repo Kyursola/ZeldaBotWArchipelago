@@ -71,8 +71,9 @@ It is your game's files: never share it.
   Each region's map is an item (14 Maps; you start with one region next to the plateau); a region is reached from a
   neighbour once its map is in. A locked region is hidden in thick fog, and stepping into it whites the screen out and
   puts Link back where he last stood clear of it.
-- **DeathLink**: your deaths go to everyone in DeathLink; theirs kill Link (at once once he has taken a hit since the
-  last load, otherwise at his next hit).
+- **DeathLink**: your deaths go to everyone in DeathLink; theirs kill Link at the first moment he is free: at once, or
+  once the cutscene, talk, item scene, loading screen or menu he's in is over. **DeathLink Revivals** (option, on):
+  Mipha's Grace and fairies can save him from it, as from any other death; off, they can't.
 - **TrapLink**: traps you receive go to everyone in TrapLink; theirs become one of ours.
 - **Banners**: every item without an item-get scene (filler, traps, gear, maps, pouch slots) is announced by the game's
   own centred message, as in Waikuteru's randomizer ("You got Arrows x10!", "Warping is now disabled"...).

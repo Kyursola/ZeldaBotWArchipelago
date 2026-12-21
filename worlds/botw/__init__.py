@@ -260,4 +260,6 @@ class BotWWorld(World):
                             if "vanilla" in l and l["name"] not in active},
                 "shops_off": [l["flag"] for l in LOCATIONS if l["category"] == "Shop" and l["name"] not in active],
                 "rune_logic": self.options.rune_logic.value,
+                # (whether Mipha's Grace and fairies can save Link from a DeathLink: runtime/assists.c rt_link_kill)
+                "death_link_revivals": bool(self.options.death_link_revivals),
                 "traps": {n: next(a for a in ITEMS[n][1] if a.startswith("!trap")).split()[1] for n in TRAPS}}
