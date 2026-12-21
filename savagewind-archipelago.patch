@@ -1055,10 +1055,10 @@ index 0000000..da34f52
 +    LOG("[ap] shop: talking to %s: %d bought slot(s), %d name(s) rewritten\n", actor, nt, hits);
 +}
 diff --git a/runtime/assists.c b/runtime/assists.c
-index 8e83461..15d0a58 100644
+index a983730..2e4bf96 100644
 --- a/runtime/assists.c
 +++ b/runtime/assists.c
-@@ -1,10 +1,13 @@
+@@ -1,14 +1,22 @@
  // Options > Accessibility (settings.h): the assists, each off by default. Their patches in the game code
  // (tools/patches.py) ask here while it runs; a game version whose code has no place for one (tools/game_sites.py
  // OPTIONAL_GROUPS) goes without it.
@@ -1066,13 +1066,22 @@ index 8e83461..15d0a58 100644
 +#include <stdbool.h>
  #include <stdint.h>
  #include <string.h>
++#include <zlib.h>
  
++#include "game_sites.h"
  #include "hle.h"
++#include "kernel.h"
 +#include "rt.h"
  #include "platform.h"
  #include "settings.h"
  #include "rt.h"
-@@ -44,7 +47,34 @@ int rt_keep_wear(uint32_t type, int32_t newv, int32_t oldv) {
+ 
++bool gdt_get(uint32_t hash, int32_t *out);  // runtime/gdt_flags.c
++
+ static uint64_t link_damage_ns;
+ RT_ON_RESET(assists_reset) { __atomic_store_n(&link_damage_ns, 0, __ATOMIC_RELAXED); }
+ uint64_t rt_link_damage_ns(void) { return __atomic_load_n(&link_damage_ns, __ATOMIC_RELAXED); }
+@@ -44,7 +52,53 @@ int rt_keep_wear(uint32_t type, int32_t newv, int32_t oldv) {
  
  // God mode, the damage taken: Link's damage handling stores his new life, in quarter hearts, through here (tools/patches.py
  // _link_life): God mode keeps the old one, the multiplier scales the loss.
@@ -1096,9 +1105,28 @@ index 8e83461..15d0a58 100644
 +}
 +void rt_link_forget(void) { g_life_addr = 0; }  // (runtime/ui/ap_client.mm: a loading screen, Link made again)
 +int rt_link_deaths(void) { return g_deaths; }
++
++// The place without a hit since the load (1.9.0): the player actor PlayerInfo points to (+0x60), its life at +0x848.
++// Taken only while it holds what the game data's copy of the life, CurrentHart, says. Found in the user's game
++// (2026-12-21): the store above had written there (10 quarter hearts, CurrentHart 10 too, its flag elsewhere). Before
++// it, a DeathLink coming in after a load found nothing, waited for a hit and was mostly dropped.
++static uint64_t link_life_found(void) {
++    uint64_t lo = HEAP_BASE, hi = HEAP_BASE + kernel_heap_size();
++    if (!g_site.player_info || !g_game_version || strcmp(g_game_version, "1.9.0") || hi <= lo) return 0;
++    uint64_t pinfo = *(volatile uint64_t *)(uintptr_t)g_site.player_info;
++    if (pinfo < lo || pinfo + 0x68 > hi) return 0;
++    uint64_t player = *(volatile uint64_t *)(uintptr_t)(pinfo + 0x60), a = player + 0x848;
++    if (player < lo || a + 4 > hi) return 0;
++    static uint32_t hart;
++    if (!hart) hart = (uint32_t)crc32(0, (const Bytef *)"CurrentHart", 11);
++    int32_t v = *(volatile int32_t *)(uintptr_t)a, copy = 0;
++    return v > 0 && v <= 160 && gdt_get(hart, &copy) && copy == v ? a : 0;
++}
++
 +// A death now when the place is known (true), else at a store in the next few seconds
 +bool rt_link_kill(void) {
 +    uint64_t a = rt_link_life_addr();
++    if (!a) a = link_life_found();
 +    if (a) { *(volatile int32_t *)(uintptr_t)a = 0, g_life_addr = 0; return true; }
 +    g_kill_at = plat_now_ns();
 +    return false;
@@ -1108,7 +1136,7 @@ index 8e83461..15d0a58 100644
      if (newv >= oldv) return newv;
      __atomic_store_n(&link_damage_ns, plat_now_ns(), __ATOMIC_RELAXED);
      if (g_settings.god_mode) return oldv;
-@@ -52,6 +82,15 @@ int32_t rt_link_life(int32_t oldv, int32_t newv) {
+@@ -52,6 +106,15 @@ int32_t rt_link_life(int32_t oldv, int32_t newv) {
      return v < 0 ? 0 : v;
  }
  
