@@ -1055,10 +1055,10 @@ index 0000000..da34f52
 +    LOG("[ap] shop: talking to %s: %d bought slot(s), %d name(s) rewritten\n", actor, nt, hits);
 +}
 diff --git a/runtime/assists.c b/runtime/assists.c
-index a983730..2e4bf96 100644
+index a983730..21ab2de 100644
 --- a/runtime/assists.c
 +++ b/runtime/assists.c
-@@ -1,14 +1,22 @@
+@@ -1,10 +1,15 @@
  // Options > Accessibility (settings.h): the assists, each off by default. Their patches in the game code
  // (tools/patches.py) ask here while it runs; a game version whose code has no place for one (tools/game_sites.py
  // OPTIONAL_GROUPS) goes without it.
@@ -1066,7 +1066,6 @@ index a983730..2e4bf96 100644
 +#include <stdbool.h>
  #include <stdint.h>
  #include <string.h>
-+#include <zlib.h>
  
 +#include "game_sites.h"
  #include "hle.h"
@@ -1075,60 +1074,85 @@ index a983730..2e4bf96 100644
  #include "platform.h"
  #include "settings.h"
  #include "rt.h"
- 
-+bool gdt_get(uint32_t hash, int32_t *out);  // runtime/gdt_flags.c
-+
- static uint64_t link_damage_ns;
- RT_ON_RESET(assists_reset) { __atomic_store_n(&link_damage_ns, 0, __ATOMIC_RELAXED); }
- uint64_t rt_link_damage_ns(void) { return __atomic_load_n(&link_damage_ns, __ATOMIC_RELAXED); }
-@@ -44,7 +52,53 @@ int rt_keep_wear(uint32_t type, int32_t newv, int32_t oldv) {
+@@ -44,7 +49,84 @@ int rt_keep_wear(uint32_t type, int32_t newv, int32_t oldv) {
  
  // God mode, the damage taken: Link's damage handling stores his new life, in quarter hearts, through here (tools/patches.py
  // _link_life): God mode keeps the old one, the multiplier scales the loss.
 -int32_t rt_link_life(int32_t oldv, int32_t newv) {
-+// Archipelago DeathLink (runtime/control_ap.c `life`): where the store goes (x21 at the patched store, the same in
-+// both forms of it), how many times Link's life went to 0, and a death asked for by the multiworld while the place
-+// isn't known (taken at a store within KILL_NS, else dropped: an old one took Link at a hit long after, cold water or a
-+// trap killing him at once). Per boot: a reboot's Link is somewhere else; a load's too (rt_link_forget).
-+enum { KILL_NS_S = 5 };
-+static _Atomic uint64_t g_life_addr, g_kill_at;
++// Archipelago (runtime/ui/ap_client.mm, runtime/control_ap.c `life`): where Link's life is, and how many times it went
++// to 0. Its place: where that store goes (x21 there), else where the same handling, which runs every frame in play,
++// has it as it starts (x1: rt_link_tick), seen in the last second. Per boot: a reboot's Link is somewhere else; a load's
++// too (rt_link_forget).
++static _Atomic uint64_t g_life_addr, g_tick_life, g_tick_ns, g_death_ns;
 +static _Atomic int g_deaths;
-+RT_ON_RESET(link_life_reset) { g_life_addr = 0, g_kill_at = 0; }
++RT_ON_RESET(link_life_reset) { g_life_addr = 0, g_tick_life = 0, g_tick_ns = 0, g_death_ns = 0; }
++
++static bool in_heap(uint64_t a, uint64_t n) { return a >= HEAP_BASE && a + n <= HEAP_BASE + kernel_heap_size(); }
 +
 +// The place, while it holds a life (quarter hearts: 40 hearts at most). Healing writes it elsewhere than the store
 +// here: the life it held then is no test (it was, and the place was lost at the first heal).
 +uint64_t rt_link_life_addr(void) {
 +    uint64_t a = g_life_addr;
-+    if (!a) return 0;
++    if (!a && g_tick_ns && plat_now_ns() - g_tick_ns < 1000000000ull) a = g_tick_life;
++    if (!a || !in_heap(a, 4)) return 0;
 +    int32_t v = *(volatile int32_t *)(uintptr_t)a;
 +    return v > 0 && v <= 160 ? a : 0;
 +}
-+void rt_link_forget(void) { g_life_addr = 0; }  // (runtime/ui/ap_client.mm: a loading screen, Link made again)
++void rt_link_forget(void) { g_life_addr = 0, g_tick_life = 0; }  // (runtime/ui/ap_client.mm: a loading screen)
 +int rt_link_deaths(void) { return g_deaths; }
 +
-+// The place without a hit since the load (1.9.0): the player actor PlayerInfo points to (+0x60), its life at +0x848.
-+// Taken only while it holds what the game data's copy of the life, CurrentHart, says. Found in the user's game
-+// (2026-12-21): the store above had written there (10 quarter hearts, CurrentHart 10 too, its flag elsewhere). Before
-+// it, a DeathLink coming in after a load found nothing, waited for a hit and was mostly dropped.
-+static uint64_t link_life_found(void) {
-+    uint64_t lo = HEAP_BASE, hi = HEAP_BASE + kernel_heap_size();
-+    if (!g_site.player_info || !g_game_version || strcmp(g_game_version, "1.9.0") || hi <= lo) return 0;
-+    uint64_t pinfo = *(volatile uint64_t *)(uintptr_t)g_site.player_info;
-+    if (pinfo < lo || pinfo + 0x68 > hi) return 0;
-+    uint64_t player = *(volatile uint64_t *)(uintptr_t)(pinfo + 0x60), a = player + 0x848;
-+    if (player < lo || a + 4 > hi) return 0;
-+    static uint32_t hart;
-+    if (!hart) hart = (uint32_t)crc32(0, (const Bytef *)"CurrentHart", 11);
-+    int32_t v = *(volatile int32_t *)(uintptr_t)a, copy = 0;
-+    return v > 0 && v <= 160 && gdt_get(hart, &copy) && copy == v ? a : 0;
++// DeathLink: a death the multiworld asks for. The game thread does it (rt_link_tick), at the first frame in play with
++// no event on: not while a menu is open or the game loads (the handling the tick is in doesn't run then), nor during
++// a cutscene, a dialogue, an item's scene, a shrine monk's talk... (each one a game event: Link dying in the middle of
++// one could leave it hanging). One at a time; dropped when Link dies of something else first, after KILL_KEEP_S,
++// and not taken while Link is dying already or before he's been in play since the game started (the title screen).
++// Before this, Link was killed from the client's thread wherever the game was, and after a load not at all.
++enum { KILL_KEEP_S = 600, DYING_S = 20 };  // (a long cutscene: some memories, the end)
++// (rt_link_kill's answer, for runtime/ui/ap_client.mm's message)
++enum { LINK_KILL_NOW, LINK_KILL_AFTER_EVENT, LINK_KILL_AFTER_LOAD, LINK_KILL_AFTER_MENU, LINK_KILL_DYING,
++       LINK_KILL_NOT_IN_PLAY };
++static _Atomic uint64_t g_kill_wanted, g_killed_ns;  // (when it was asked, 0: none; when the last one was done)
++static _Atomic int g_kill_deaths;
++
++static bool event_on(void) {
++    uint64_t m = g_site.event_mgr ? *(volatile uint64_t *)(uintptr_t)g_site.event_mgr : 0;
++    return m && in_heap(m + 0x1d2b8, 8) && *(volatile uint64_t *)(uintptr_t)(m + 0x1d2b8);
 +}
 +
-+// A death now when the place is known (true), else at a store in the next few seconds
-+bool rt_link_kill(void) {
-+    uint64_t a = rt_link_life_addr();
-+    if (!a) a = link_life_found();
-+    if (a) { *(volatile int32_t *)(uintptr_t)a = 0, g_life_addr = 0; return true; }
-+    g_kill_at = plat_now_ns();
++int rt_link_kill(void) {
++    extern bool framepace_loading_ui(void);
++    uint64_t now = plat_now_ns(), dying = (uint64_t)DYING_S * 1000000000ull;
++    if (!g_tick_ns) return LINK_KILL_NOT_IN_PLAY;
++    if ((g_killed_ns && now - g_killed_ns < dying) || (g_death_ns && now - g_death_ns < dying)) return LINK_KILL_DYING;
++    g_kill_deaths = g_deaths;
++    g_kill_wanted = now;
++    return event_on() ? LINK_KILL_AFTER_EVENT
++           : framepace_loading_ui() ? LINK_KILL_AFTER_LOAD
++           : now - g_tick_ns > 250000000ull ? LINK_KILL_AFTER_MENU  // (no frame in play lately: a menu, the game paused)
++           : LINK_KILL_NOW;
++}
++
++// Whether a DeathLink took Link in the last 15 s: his death then isn't sent back to the multiworld
++bool rt_link_killed_lately(void) { return g_killed_ns && plat_now_ns() - g_killed_ns < 15000000000ull; }
++
++// (game thread, every frame in play: runtime/items.c rt_item_tick, at the start of Link's damage handling, x1 his life)
++// false: Link is dead or dying, or was killed this frame (no item scene started then).
++bool rt_link_tick(Cpu *c) {
++    uint64_t a = c ? c->x[1] : 0, now = plat_now_ns();
++    if (!in_heap(a, 4)) return true;
++    g_tick_life = a, g_tick_ns = now;
++    uint64_t asked = g_kill_wanted;
++    int32_t v = *(volatile int32_t *)(uintptr_t)a;
++    if (!asked) return v > 0;
++    const char *why = g_deaths != g_kill_deaths ? "Link died of something else first"
++                      : now - asked > (uint64_t)KILL_KEEP_S * 1000000000ull ? "too long ago"
++                      : v <= 0 ? "Link is dead already" : NULL;
++    if (!why && event_on()) return v > 0;  // (after it)
++    g_kill_wanted = 0;
++    if (why) { LOG("[ap] DeathLink: dropped (%s)\n", why); return v > 0; }
++    *(volatile int32_t *)(uintptr_t)a = 0;
++    g_killed_ns = now, g_life_addr = 0;
++    LOG("[ap] DeathLink: Link falls (%d quarter hearts), %.1f s after it came\n", v, (double)(now - asked) / 1e9);
 +    return false;
 +}
 +
@@ -1136,16 +1160,15 @@ index a983730..2e4bf96 100644
      if (newv >= oldv) return newv;
      __atomic_store_n(&link_damage_ns, plat_now_ns(), __ATOMIC_RELAXED);
      if (g_settings.god_mode) return oldv;
-@@ -52,6 +106,15 @@ int32_t rt_link_life(int32_t oldv, int32_t newv) {
+@@ -52,6 +134,14 @@ int32_t rt_link_life(int32_t oldv, int32_t newv) {
      return v < 0 ? 0 : v;
  }
  
 +int32_t rt_link_life(int32_t oldv, int32_t newv) {
 +    Cpu *c = kernel_current_cpu();
 +    if (c) g_life_addr = c->x[21];
-+    uint64_t k = atomic_exchange(&g_kill_at, 0);
-+    int32_t v = k && plat_now_ns() - k < KILL_NS_S * 1000000000ull ? 0 : link_life(oldv, newv);
-+    if (v <= 0 && oldv > 0) g_deaths++, g_life_addr = 0;  // (dead: Link is made again)
++    int32_t v = link_life(oldv, newv);
++    if (v <= 0 && oldv > 0) g_deaths++, g_death_ns = plat_now_ns(), g_life_addr = 0;  // (dead: Link is made again)
 +    return v;
 +}
 +
@@ -1154,10 +1177,10 @@ index a983730..2e4bf96 100644
      float o, n;
 diff --git a/runtime/control_ap.c b/runtime/control_ap.c
 new file mode 100644
-index 0000000..9d2f61c
+index 0000000..db9bc14
 --- /dev/null
 +++ b/runtime/control_ap.c
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,149 @@
 +// Archipelago: what Options > Archipelago (runtime/ui/game_options.mm) asks for, for the multiworld client (botw_ap)
 +// that polls this console. The client does the networking; the game keeps the settings (savagewind.ini ap_*), counts
 +// the Connect presses and shows the status the client sends back.
@@ -1181,7 +1204,7 @@ index 0000000..9d2f61c
 +
 +uint64_t rt_link_life_addr(void);  // runtime/assists.c
 +int rt_link_deaths(void);
-+bool rt_link_kill(void);
++int rt_link_kill(void);
 +bool gdt_get(uint32_t hash, int32_t *out);  // runtime/gdt_flags.c
 +bool gdt_change(uint32_t hash, double d, bool set);
 +int gdt_copies(uint32_t hash, uint64_t *objs, int max);
@@ -1241,7 +1264,10 @@ index 0000000..9d2f61c
 +    if (argc > 2 || (argc == 2 && strcmp(argv[1], "kill"))) { control_fail(r, "Usage: life [kill]"); return; }
 +    uint64_t a = rt_link_life_addr();
 +    if (argc == 2) {
-+        control_field_bool(r, "killed", rt_link_kill());  // (false: queued for a hit in the next few seconds)
++        static const char *const said[] = {"now", "after this event", "after the load", "after the menu",
++                                           "no: Link is dying already", "no: not in play yet"};
++        int k = rt_link_kill();  // (runtime/assists.c LINK_KILL_*: done by the game thread, at its next free frame)
++        control_field_str(r, "kill", k >= 0 && k < 6 ? said[k] : "?");
 +    }
 +    if (a) control_field_int(r, "life", *(volatile int32_t *)(uintptr_t)a);
 +    control_field_int(r, "deaths", rt_link_deaths());
@@ -1575,7 +1601,7 @@ index fe3573e..488899e 100644
      static const char *hspec, *bspec;
      static int init;
 diff --git a/runtime/items.c b/runtime/items.c
-index 5bb0d9d..86eec59 100644
+index 5bb0d9d..0a8d51f 100644
 --- a/runtime/items.c
 +++ b/runtime/items.c
 @@ -101,6 +101,11 @@ static int g_nstack;
@@ -1730,19 +1756,20 @@ index 5bb0d9d..86eec59 100644
  unsigned items_request_seq(int i, int count) { return request(items_at(i), i, count, 0, false); }
  
  unsigned items_request_actor(const char *actor, int count) { return request(items_by_actor(actor), 0, count, 0, false); }
-@@ -556,6 +633,11 @@ static bool spawn_chest(Cpu *c, const Request *req, uint64_t sstr_vt) {
+@@ -556,6 +633,12 @@ static bool spawn_chest(Cpu *c, const Request *req, uint64_t sstr_vt) {
  // is; sstr_vt: sead::SafeString's vtable. The name and its SafeString go on the guest stack below sp.
  void rt_item_tick(Cpu *c, uint64_t get, uint64_t mgr, uint64_t sstr_vt) {
      { extern void rt_hearts_tick(Cpu *c); rt_hearts_tick(c); }
 +    extern void rt_ap_event_tick(Cpu *, uint64_t), rt_ap_pouch_tick(Cpu *, uint64_t), rt_ap_region_tick(void);
-+    rt_ap_event_tick(c, sstr_vt);  // (Archipelago, from here too: runtime/ap_event.c, runtime/ap_region.c)
++    extern bool rt_link_tick(Cpu *);  // (DeathLink: runtime/assists.c; no item scene while Link is dying)
++    if (rt_link_tick(c)) rt_ap_event_tick(c, sstr_vt);  // (Archipelago, from here too: runtime/ap_event.c, runtime/ap_region.c)
 +    rt_ap_pouch_tick(c, *(volatile uint64_t *)(uintptr_t)mgr);
 +    rt_ap_region_tick();
 +    retry_tick();
      if (!atomic_load_explicit(&g_pending, memory_order_relaxed)) return;
      Request req[32];
      pthread_mutex_lock(&g_req_lock);
-@@ -615,6 +697,7 @@ void rt_item_tick(Cpu *c, uint64_t get, uint64_t mgr, uint64_t sstr_vt) {
+@@ -615,6 +698,7 @@ void rt_item_tick(Cpu *c, uint64_t get, uint64_t mgr, uint64_t sstr_vt) {
              if (!stack) added++;
          }
          LOG("[items] %s: value %d, %d of %d\n", req[r].actor, req[r].value, added, req[r].asked);
@@ -1750,7 +1777,7 @@ index 5bb0d9d..86eec59 100644
          pthread_mutex_lock(&g_req_lock);
          g_result = g_results[req[r].seq % 64] = (ItemResult){req[r].seq, req[r].item, req[r].asked, added};
          pthread_mutex_unlock(&g_req_lock);
-@@ -649,6 +732,16 @@ static void cmd_give(int argc, char **argv, ControlReply *r) {
+@@ -649,6 +733,16 @@ static void cmd_give(int argc, char **argv, ControlReply *r) {
              if (!items_matches(k, argv[1])) continue;
              if (!found++) first = k;
          }
@@ -1767,7 +1794,7 @@ index 5bb0d9d..86eec59 100644
          if (!found) { control_fail(r, "No item has this in its name, actor or pinyin"); return; }
          if (found > 1) {
              // (the fields for scripts, the lines for the console, which prints them instead)
-@@ -703,11 +796,26 @@ static void cmd_chest(int argc, char **argv, ControlReply *r) {
+@@ -703,11 +797,26 @@ static void cmd_chest(int argc, char **argv, ControlReply *r) {
      control_field_str(r, "applied", "next frame in play");
  }
  
@@ -1919,10 +1946,10 @@ index 653a0f8..4c0aeb5 100644
      bool health_regen;       // Link's hearts slowly refill over time after taking damage (rupees.c rt_hearts_tick)
 diff --git a/runtime/ui/ap_client.mm b/runtime/ui/ap_client.mm
 new file mode 100644
-index 0000000..51b29e4
+index 0000000..0268db2
 --- /dev/null
 +++ b/runtime/ui/ap_client.mm
-@@ -0,0 +1,1687 @@
+@@ -0,0 +1,1688 @@
 +// Archipelago, natively: the multiworld client inside Savage Wind. Options > Archipelago (game_options.mm) holds the
 +// server, slot, password and links (settings.h ap_*); Connect starts this. One thread reads the websocket (WinHTTP:
 +// TLS for wss:// with nothing to ship), one does the game side twice a second while Link is in the world:
@@ -1973,7 +2000,8 @@ index 0000000..51b29e4
 +int items_can_give_actor(const char *actor);
 +uint64_t rt_link_life_addr(void);                       // runtime/assists.c
 +int rt_link_deaths(void);
-+bool rt_link_kill(void);
++int rt_link_kill(void);
++bool rt_link_killed_lately(void);
 +void rt_link_forget(void);
 +bool framepace_loading_ui(void);
 +void test_warp_set_hour(float hour);                    // runtime/services/test_warp.c
@@ -2101,7 +2129,6 @@ index 0000000..51b29e4
 +int g_given, g_step;                      // items carried out, and the step inside the next one
 +bool g_save_count;                        // the save's AP_Given is the count (after the first look: a run from
 +                                          // before has its count put in it once)
-+double g_killed_at;                       // a DeathLink death: Link's own death right after isn't sent back
 +int g_deaths_seen = -1;
 +int32_t g_rupees_seen = -1;
 +int g_weather_restore = -1;
@@ -2309,12 +2336,13 @@ index 0000000..51b29e4
 +        json tags = p.value("tags", json::array()), d = p.value("data", json::object());
 +        auto has = [&](const char *t) { return std::find(tags.begin(), tags.end(), t) != tags.end() && g_tags.count(t); };
 +        if (has("DeathLink") && d.value("source", "") != g_slot_name) {
-+            g_killed_at = now_s();
-+            if (rt_link_kill())
-+                notify({{"DeathLink: ", RED}, {d.value("source", "?"), PLAYER}, {" died, and so do you", CREAM}});
-+            else  // (Link's hearts not found since a load: at a hit in the next few seconds, else not at all)
-+                notify({{"DeathLink: ", RED}, {d.value("source", "?"), PLAYER},
-+                        {" died, but Link's hearts can't be reached yet (just after a load)", CREAM}});
++            // (runtime/assists.c rt_link_kill: Link falls at the game's next free frame, after a cutscene, a talk, a
++            // load or a menu; or not at all while he's dying already)
++            static const char *const said[] = {
++                " died, and so do you", " died: Link falls once this scene is over", " died: Link falls once the game has loaded",
++                " died: Link falls once the menu is closed", " died, but Link is falling already", " died, but no game is in play yet"};
++            int k = rt_link_kill();
++            notify({{"DeathLink: ", RED}, {d.value("source", "?"), PLAYER}, {k >= 0 && k < 6 ? said[k] : " died", CREAM}});
 +        }
 +        if (has("RingLink") && d.value("source", -1) != g_slot) {
 +            int32_t now = 0;
@@ -2873,7 +2901,7 @@ index 0000000..51b29e4
 +    }
 +    // DeathLink: Link's own deaths
 +    int deaths = rt_link_deaths();
-+    if (g_deaths_seen >= 0 && deaths > g_deaths_seen && g_tags.count("DeathLink") && now_s() - g_killed_at > 15) {
++    if (g_deaths_seen >= 0 && deaths > g_deaths_seen && g_tags.count("DeathLink") && !rt_link_killed_lately()) {
 +        send(json::array({{{"cmd", "Bounce"}, {"tags", {"DeathLink"}},
 +                           {"data", {{"time", (double)time(nullptr)}, {"source", g_slot_name}, {"cause", g_slot_name + " fell in Hyrule."}}}}}));
 +        notify({{"DeathLink: ", RED}, {"you died, and took everyone with you", CREAM}});
