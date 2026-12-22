@@ -28,7 +28,7 @@ def tracked(slot_data):
 class TrackerTest(BotWTestBase):
     options = {"koroks": 30, "chests": 10, "region_lock": True, "rune_logic": "strict", "randomize_small_keys": True,
                "shop_sanity": True, "shop_types": ["Beedle"], "master_sword_hearts": 11, "goal": "memories",
-               "korok_seeds_per_item": 5}
+               "korok_seeds_per_item": 5, "hestu_max_price": 12}
 
     def test_the_same_world(self):
         slot_data = json.loads(json.dumps(self.world.fill_slot_data()))

@@ -5,6 +5,7 @@ Wind (runtime/ap_rewards.c) puts the right ones in as the game reads them:
   - not a check in this seed (chests, Koroks): what the game put there, its own name, picture and words with it
   - a check with an item of yours: that item's look-alike (own_items.py, Item_AP_<code>)
   - a check with another player's item: the Archipelago Item (Item_AP_00), as the files have it
+  - Hestu's trades: the price the seed gives them (hestu_max_price), and his words for it
 
 ap_rewards.txt, a line each:
     I <item id> <code> [<code of the 2nd copy>...]    the look-alikes
@@ -16,9 +17,10 @@ ap_rewards.txt, a line each:
                                                       what the Yaz0 (stored) file at that place in it holds
     E <event flow> <its size>                         the flow itself, wherever it is in memory
                                                       (a map unit, .smubin: unpacked too, if the game has it already)
-    <place> <byte> <the game's own byte> <flag> [<table> <byte of it> <flag, event or chest>]
+    <place> <byte> <the game's own byte> <flag> [<table> <byte of it> <flag, event, chest or price>]
 A flag is a location's, as its crc32 ("-": none). An event: @shrine, @terminal, @upgrade, @korok (the one Link is at). A
-chest: #<its number>, counted from 0 through all the U lines.
+chest: #<its number>, counted from 0 through all the U lines. A price: $<the game's own>; table H has what stands for each
+(its code: the number in base 36).
 
 The game takes no map unit whose names aren't in order (byml.accepted; one chest's look-alike written over its own name
 made the whole tile vanish, and the game crashed at its title). So a unit's names are the chests' together: the seed's
@@ -31,21 +33,25 @@ and the static units, packed compressed in AocMainField.pack, keep those few byt
 Not here: what the game's own thing would double (Hestu's maracas, the Travel Medallion: items of every seed; what quests,
 minigames and Hestu give when they aren't checks), the minigames' and Hestu's checks (always the Archipelago Item).
 """
+import re
 import struct
 from typing import NamedTuple
 
 import byml
+import flows
 import nin
 from ap_item import NAME
 from game import AOC, TITLE
 from overlay import ACTORS, crc, resource
-from own_items import CODE, looks
+from own_items import CODE, code36, looks
 from strip_rewards import HEROES, KOROK_FLOW, strip
 from world import items, locations
 
 LIST = "ap_rewards.txt"
 FIELD_PACK = AOC + "Pack/AocMainField.pack"
+TALK = r"EventFlowMsg/Npc_OldKorok:talk(\d\d)"
 KOROK = "@korok"  # (all 900 are checks or none is: they have one event)
+TRADES = "Npc_OldKorok", "OldKorok_Help"  # (Hestu's events: what they take is a number of theirs, what he says a message's)
 EVENTS = {"Npc_DungeonPriest001": "@shrine", "Demo033_0": "@shrine", "Demo003_0": "@terminal", "Demo032_0": "@upgrade"}
 LOCATIONS = locations.LOCATIONS
 BY_FLAG = {l["flag"]: l for l in LOCATIONS if "min" not in l}
@@ -216,6 +222,50 @@ def dungeons(ov, out):
             out.file(f"F {rel} {len(pack.data)}", rows[key], lambda o: start + nin.stored(o))
 
 
+# ---- Hestu's trades
+def said(flow):
+    """{price: the number of the message Hestu says it with}: the talk right before each trade"""
+    out = {}
+    for e in flows.read(flow).flowchart.events:
+        line = re.fullmatch(TALK, str(flows.action(e)[1].get("MessageId")))
+        for trade in flows.after(e) if line else ():
+            p = getattr(trade.data, "params", None)
+            for price in (v for k, v in (p.data if p else {}).items() if k.startswith("PorchNuts")):
+                assert out.setdefault(price, line[1]) == line[1]
+    return out
+
+
+def trades(flow, words):
+    """the bytes of the prices in one of Hestu's events: what a trade asks for, what it takes (the same, below zero) and
+    the message that says it. Where they are: the event written again with other ones"""
+    prices, numbers = sorted(words), {n: p for p, n in words.items()}
+    rows = []
+    for spoken in (False, True):
+        f = flows.read(flow)
+        for e in f.flowchart.events:
+            p = getattr(e.data, "params", None)
+            seeds = p and p.data.get("PorchItemName") == "Obj_KorokNuts"
+            for k, v in (p.data if p else {}).items():
+                line = re.fullmatch(TALK, str(v)) if spoken else None
+                if line and line[1] in numbers:
+                    p.data[k] = v[:-2] + chr(65 + prices.index(numbers[line[1]])) + "!"
+                elif not spoken and isinstance(v, int) and (k.startswith(("PorchNuts", "PayNuts", "PeyNuts")) or
+                                                            seeds and k in ("Count", "Value") and abs(v) > 1):
+                    p.data[k] = (64 + prices.index(abs(v))) * (1 if v > 0 else -1)
+        other = flows.write(f)
+        assert len(other) == len(flow)
+        for at in (k for k in range(len(flow)) if flow[k] != other[k]):
+            if spoken and other[at] != ord("!"):  # (the message's first digit, the second right after it)
+                price = prices[other[at] - 65]
+                rows += [Row(at + k, flow[at + k], flow[at + k], "-", "H", 2 + k, f"${price}") for k in range(2)]
+            elif not spoken:
+                below = other[at] > 127
+                price = prices[(256 - other[at] if below else other[at]) - 64]
+                assert flow[at] == (256 - price if below else price)
+                rows.append(Row(at, flow[at], flow[at], "-", "H", int(below), f"${price}"))
+    return rows
+
+
 # ---- the events
 def events(ov, out):
     """the Koroks' gift: its words for the seed, changed in place by strip_rewards.py (the game keeps the pack, and has a
@@ -233,6 +283,9 @@ def events(ov, out):
     out.file(f"E {event_of(KOROK_FLOW)} {len(flow)}", rows)
 
     quests, shared = set(), {}
+    words = said(nin.Sarc(ov.read("Event/Npc_OldKorok.sbeventpack"))["EventFlow/Npc_OldKorok.bfevfl"])
+    assert sorted(words) == locations.HESTU_PRICES
+    out.table("H", bytes(4), {code36(n): bytes([n, 256 - n]) + words[n].encode() for n in words})
     for rel in ov.made("Event", ".sbeventpack"):
         raw, rows = ov.read(rel), {}
         pack = nin.Sarc(raw)
@@ -244,6 +297,9 @@ def events(ov, out):
                 rows[key] = [r for at in named_in(flow)
                              for r in code_rows(at, hexed(beast[game[at + len("Obj_HeroSoul_"):game.index(b"\0", at)]]))]
                 assert len(rows[key]) == 2 * len(beast)
+            elif name in TRADES:
+                rows[key] = trades(flow, words)
+                shared[name] = f"E {name} {len(flow)}", rows[key]
             elif name in EVENTS or ov.gifts.get(name) in BY_FLAG:
                 rows[key] = [r for at in named_in(flow) for r in code_rows(at, EVENTS.get(name) or hexed(ov.gifts[name]))]
                 if name in EVENTS:

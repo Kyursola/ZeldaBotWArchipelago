@@ -11,7 +11,7 @@ needs no table of names. data/locations.json (tools/extract.py makes it from the
     needs, any: the items it takes, all of the first and one of the second; after: the quest it waits for
     min: the flag is a count, done at that number        vanilla: what the chest held, as items.py's actions
     unsold: a shop's that Link may never be offered - no check, it only keeps its id
-    dungeon, small_key, korok_seeds, shop_type, actor: its category's own
+    dungeon, small_key, price, shop_type, actor: its category's own
 """
 import json
 import pkgutil
@@ -45,7 +45,20 @@ SHRINES = [l for l in LOCATIONS if l["category"] == "Shrine" and not l["dlc"]]  
 MEMORIES = [l for l in LOCATIONS if l["category"] == "Memory"]
 BEASTS = ["Vah Ruta", "Vah Medoh", "Vah Rudania", "Vah Naboris"]
 CLEARED = {b: BY_NAME[f"{b} Cleared"] for b in BEASTS}  # each Divine Beast's own check
-HESTU_SEEDS = 441  # (every trade: each one's "korok_seeds" says how many it takes)
+# what Hestu's trades cost, in Korok Seeds: he has words for these prices only
+HESTU_PRICES = sorted({l["price"] for l in LOCATIONS if "price" in l})
+
+
+def hestu_seeds(most=HESTU_PRICES[-1]):
+    """how many Korok Seeds each of Hestu's checks may take, whatever was bought first: every trade but the later ones of
+    its kind; for his gift, all of them. most: what the dearer trades cost instead (hestu_max_price)"""
+    trades = [(l["name"], l["flag"][:-2], min(l["price"], most)) for l in LOCATIONS if "price" in l]
+    left = {kind: sum(p for _, k, p in trades if k == kind) for _, kind, _ in trades}
+    every, out = sum(left.values()), {}
+    for name, kind, price in trades:
+        left[kind] -= price
+        out[name] = every - left[kind]
+    return {**out, "Hestu's Gift": every}
 
 
 def shrine_of(l):

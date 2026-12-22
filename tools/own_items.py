@@ -77,6 +77,10 @@ def _look(name, gives):
     raise SystemExit(f"{name}: what does it look like?")
 
 
+def code36(n):
+    return CHARS[n // 36] + CHARS[n % 36]
+
+
 def looks():
     """a look-alike for each item and each copy that differs. Its code is its place in the list (append only, as the
     items)"""
@@ -87,7 +91,7 @@ def looks():
         acts = [(int(a[1:a.index(" ")]), a.split()[1:]) if a[0] == "@" else (0, a.split()) for a in item.gives]
         for copy in range(1, max([k for k, _ in acts] + [1]) + 1):
             n = len(out) + 1
-            out.append(Look(name, copy, CHARS[n // 36] + CHARS[n % 36],
+            out.append(Look(name, copy, code36(n),
                             **_look(name, [a for k, a in acts if k in (0, copy)])))
     return out
 

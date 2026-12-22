@@ -14,7 +14,7 @@ need(l) puts together, whatever the options:
 from typing import NamedTuple
 
 from .items import CHAMPION_POWERS, MASTER_SWORD, PARAGLIDER, REGION_NAMES, RUNES, SMALL_KEYS
-from .locations import BEASTS, BY_NAME, CLEARED, SHRINE_DUNGEON, shrine_of
+from .locations import BEASTS, BY_NAME, CLEARED, SHRINE_DUNGEON, hestu_seeds, shrine_of
 
 # freeing a Divine Beast is a game state, not an item: an event on its "Cleared" check, which what comes after needs
 FREED = {b: f"{b} Freed" for b in BEASTS}
@@ -23,6 +23,7 @@ FREED_AT = {CLEARED[b]["name"]: FREED[b] for b in BEASTS}
 CAMERA = "Camera"  # (an event at Hateno's tech lab: Purah gives it back for the blue flame, whatever Locked Mementos holds)
 CAMERA_REGION = REGION_NAMES.index("Hateno")
 MARACAS = "Hestu's Maracas"
+HESTU_SEEDS = hestu_seeds()  # (at his own prices: hestu_max_price has the world count again)
 SENSOR = "Progressive Sheikah Sensor"
 
 # what the game asks for beyond Paraglider + runes, by the check's name or how it starts (a shrine's chests share their
@@ -122,9 +123,9 @@ def need(l):
     regions = {*l.get("also", ()), *map(REGION_NAMES.index, _of(ELSEWHERE, l["name"], ()))}
     if not l["plateau"]:
         every.add(PARAGLIDER)
-    if "korok_seeds" in l:  # (a Hestu trade: seeds enough whatever was bought before)
+    if l["category"] == "Hestu":
         every.add(MARACAS)
-        seeds = l["korok_seeds"]
+        seeds = HESTU_SEEDS[l["name"]]
     elif l["flag"].startswith("100enemy_"):  # (the Trial of the Sword: from the sword's pedestal, once pulled)
         every |= {*CHAMPION_POWERS, *ALL_FREED, MASTER_SWORD}
         hearts = True

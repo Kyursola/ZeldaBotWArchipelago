@@ -4,7 +4,6 @@ from Options import OptionError
 
 from . import BotWTestBase
 from ..items import CHAMPION_POWERS, MAPS, RUNES, SEED_ITEMS
-from ..locations import HESTU_SEEDS
 
 SIZE = {name: n for n, name in SEED_ITEMS.items()}
 NOTHING = {"koroks": 0, "chests": 0, "shrine_chests": False, "divine_beast_chests": False, "towers": False,
@@ -13,7 +12,7 @@ NOTHING = {"koroks": 0, "chests": 0, "shrine_chests": False, "divine_beast_chest
 
 class PoolTest(BotWTestBase):
     """the pool fits the checks, and nothing the logic asks for is left out of it"""
-    seeds = HESTU_SEEDS
+    seeds = 441  # (what Hestu's trades take)
 
     def pool(self):
         return Counter(i.name for i in self.multiworld.itempool)
@@ -42,6 +41,19 @@ class NoHestuTest(PoolTest):
 
     def test_seeds_are_filler(self):
         self.assertFalse([i for i in self.multiworld.itempool if i.name == "Korok Seed" and i.advancement])
+
+
+class CheapHestuTest(PoolTest):
+    options = {"hestu_max_price": 10, "korok_seeds_per_item": 10}
+    seeds = 253
+
+    def test_items(self):
+        self.assertEqual((self.pool()["Korok Seed x10"], self.pool()["Korok Seed"]), (25, 3))
+
+
+class CheapestHestuTest(PoolTest):
+    options = {**NOTHING, "hestu_max_price": 1}
+    seeds = 35
 
 
 class TooFewTest(BotWTestBase):

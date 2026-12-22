@@ -40,11 +40,37 @@ class DefaultTest(BotWTestBase):
         self.remove(seeds[0])
         self.assertFalse(self.can_reach_location(trade))
 
+    def test_hestus_own_prices(self):
+        data = self.world.fill_slot_data()
+        self.assertEqual((data["hestu_most"], len(data["hestu_seeds"])), (0, 36))
+
     def test_goal(self):
         self.collect_pool_but("Progressive Mipha's Grace")
         self.assertBeatable(False)
         self.collect_by_name("Progressive Mipha's Grace")
         self.assertBeatable(True)
+
+
+class CheapHestuTest(BotWTestBase):
+    options = {"hestu_max_price": 5}  # (1, 2, 3, then 5 each: weapons 46, bows 31, shields 70)
+
+    def test_his_prices(self):
+        self.collect_by_name(["Paraglider", "Hestu's Maracas"])
+        seeds, had = self.get_items_by_name("Korok Seed"), 0
+        for check, takes in (("Hestu - Shield Slot 4", 46 + 31 + 10), ("Hestu - Weapon Slot 1", 1 + 31 + 70),
+                             ("Hestu - Bow Slot 8", 46 + 31 + 70)):
+            self.collect(seeds[had:takes - 1])
+            self.assertFalse(self.can_reach_location(check), check)
+            self.collect(seeds[takes - 1])
+            self.assertTrue(self.can_reach_location(check), check)
+            had = takes
+        self.assertTrue(self.can_reach_location("Hestu's Gift"))
+        self.assertEqual(len(seeds), had)
+
+    def test_the_game_is_told(self):
+        data = self.world.fill_slot_data()
+        self.assertEqual(data["hestu_most"], 5)
+        self.assertEqual(data["hestu_seeds"][str(self.world.location_name_to_id["Hestu's Gift"])], 147)
 
 
 class HandfulsTest(BotWTestBase):

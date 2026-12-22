@@ -342,14 +342,12 @@ def sword_trials(h):
 
 
 def hestu(h):
-    """Hestu's trades. korok_seeds: enough for it whatever was bought first - it and those before it, and all of the other
-    two kinds"""
-    pos, every = nearest(h.who["Npc_OldKorok"], *h.at["Cokiri"]), sum(map(sum, HESTU.values()))
+    """Hestu's trades, each kind's in their order (price: in Korok Seeds), then what he gives once all are done"""
+    pos = nearest(h.who["Npc_OldKorok"], *h.at["Cokiri"])
     for kind, costs in HESTU.items():
-        for n in range(len(costs)):
-            yield check(f"Hestu - {kind} Slot {n + 1}", "Hestu", f"Npc_OldKorok_{kind}{n + 1:02d}", pos,
-                        korok_seeds=every - sum(costs[n + 1:]))
-    yield check("Hestu's Gift", "Hestu", "Npc_OldKorok_FullComp", pos, korok_seeds=every)
+        for n, price in enumerate(costs, 1):
+            yield check(f"Hestu - {kind} Slot {n}", "Hestu", f"Npc_OldKorok_{kind}{n:02d}", pos, price=price)
+    yield check("Hestu's Gift", "Hestu", "Npc_OldKorok_FullComp", pos)
 
 
 def compendium(h):

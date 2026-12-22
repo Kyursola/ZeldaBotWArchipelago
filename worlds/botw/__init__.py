@@ -15,8 +15,8 @@ from worlds.LauncherComponents import Component, Type, components
 from . import start
 from .items import (CHAMPION_POWERS, DLC_COPIES, DLC_ONLY, FILLER, GAME, ITEM_IDS, ITEMS, MAPS, MASTER_SWORD, PARAGLIDER,
                     REGION_NAMES, RUNES, SEED_ITEMS, SHARD, SMALL_KEYS, TRAPS, group_of)
-from .locations import (ADJACENT, CATEGORY_OPTION, CLEARED, HESTU_SEEDS, LOC_IDS, LOCATIONS, MEMORIES, PLATEAU,
-                        SHRINES, region_name)
+from .locations import (ADJACENT, CATEGORY_OPTION, CLEARED, HESTU_PRICES, LOC_IDS, LOCATIONS, MEMORIES, PLATEAU, SHRINES,
+                        hestu_seeds, region_name)
 from .logic import ALL_FREED, CAMERA, CAMERA_REGION, FREED_AT, SENSOR, Need, need, strict
 from .options import GROUPS, OWN_OPTIONS, PRESETS, BotWOptions
 
@@ -242,13 +242,18 @@ class BotWWorld(World):
     def _seeds(self, room, others):
         """the Korok Seeds Hestu's trades take, as items: by the handful asked for, or a bigger one when the checks have
         no room for so many and the rest of the pool"""
-        asked = self.options.korok_seeds_per_item.value
+        asked, seeds = self.options.korok_seeds_per_item.value, max(self._trades.values())
         sizes = [n for n in SEED_ITEMS if n >= asked]
-        size = next((n for n in sizes if HESTU_SEEDS // n + HESTU_SEEDS % n + others <= room), sizes[-1])
+        size = next((n for n in sizes if seeds // n + seeds % n + others <= room), sizes[-1])
         if size != asked:
-            logging.warning(f"{self.player_name} (Breath of the Wild): too few checks for Hestu's {HESTU_SEEDS} Korok Seeds "
+            logging.warning(f"{self.player_name} (Breath of the Wild): too few checks for Hestu's {seeds} Korok Seeds "
                             f"{'one by one' if asked == 1 else f'by {asked}'}: they come by {size}.")
-        return [SEED_ITEMS[size]] * (HESTU_SEEDS // size) + [SEED] * (HESTU_SEEDS % size)
+        return [SEED_ITEMS[size]] * (seeds // size) + [SEED] * (seeds % size)
+
+    @cached_property
+    def _trades(self):
+        """Hestu's checks: how many Korok Seeds each may take, at this seed's prices"""
+        return hestu_seeds(self.options.hestu_max_price.value)
 
     @cached_property
     def _filler(self):
@@ -316,6 +321,8 @@ class BotWWorld(World):
         o, n = self.options, need(l)
         if o.rune_logic == o.rune_logic.option_strict:
             n = strict(l, n)
+        if n.seeds:
+            n = n._replace(seeds=self._trades[l["name"]])
         items = n.all
         if not o.randomize_small_keys:
             items = {i for i in items if not i.startswith("Small Key (")}
@@ -415,6 +422,9 @@ class BotWWorld(World):
             # what the game does for each of its items (items.py), and how many seeds one is
             "actions": {str(ITEM_IDS[name]): i.gives for name, i in ITEMS.items()},
             "seeds": {str(ITEM_IDS[name]): n for name, n in SEEDS_IN.items()},
+            # Hestu: the most one of his trades costs (0: his own prices), the seeds logic expects for each of his checks
+            "hestu_most": o.hestu_max_price.value if o.hestu_max_price < HESTU_PRICES[-1] else 0,
+            "hestu_seeds": {str(LOC_IDS[name]): n for name, n in self._trades.items()} if o.hestu else {},
             "traps": {name: next(a for a in ITEMS[name].gives if a.startswith("!trap")).split()[1] for name in TRAPS},
             "trap_weights": dict(o.trap_weights.value),
             "champion_powers": [ITEM_IDS[n] for n in CHAMPION_POWERS], "master_sword": ITEM_IDS[MASTER_SWORD],

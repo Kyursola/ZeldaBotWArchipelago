@@ -181,7 +181,8 @@ With the defaults a seed has **2,602** checks. The presets are a good start: **S
 | `early_paraglider` | `early` | Where the Paraglider can be: `anywhere`, `early`, `early_own_world` |
 | `rune_logic` | `precise` | `strict`: off the plateau, every chest and Korok Seed expects all four runes |
 | `master_sword_hearts` | 10 | Heart Containers logic expects for the Master Sword |
-| `korok_seeds_per_item` | 1 | How many seeds each Korok Seed item gives: more leaves room for other items |
+| `hestu_max_price` | 55 | The most Korok Seeds Hestu asks for one slot (1 to 55). All of his slots take 441 seeds at 55, 253 at 10, 147 at 5, 35 at 1 |
+| `korok_seeds_per_item` | 1 | How many seeds each Korok Seed item gives: with 10, the 441 seeds come in 45 items |
 | `filler_weights` | | What the filler is made of |
 | `trap_percentage`, `trap_weights` | 5 % | How much of the filler is traps, and which ones |
 

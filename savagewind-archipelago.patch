@@ -1,9 +1,9 @@
 diff --git a/runtime/ap.h b/runtime/ap.h
 new file mode 100644
-index 0000000..277514a
+index 0000000..e726e14
 --- /dev/null
 +++ b/runtime/ap.h
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,98 @@
 +// Archipelago: what its files ask of each other, and the rest of the runtime of them.
 +//   ap_event.c    the overlay's item scene event, the pouch (Archipelago Items out of it, the shops' sales, the thief)
 +//   ap_region.c   region lock's borders and fog
@@ -57,7 +57,8 @@ index 0000000..277514a
 +bool ap_player_xz(float *x, float *z);
 +
 +// ---- ap_rewards.c
-+void ap_rewards_seed(const uint32_t *flags, const int *codes, int n);
++void ap_rewards_seed(const uint32_t *flags, const int *codes, int n, int most);  // (most: Hestu's dearest trade, 0: his own)
++bool ap_reward_prices(void);                            // the overlay lets Hestu's prices change
 +void ap_rewards_event(const char *name);
 +bool ap_reward_real(uint32_t flag);                     // that check shows and gives what the game put there
 +bool ap_reward_koroks(void);                            // ... and the Koroks that aren't checks their own seed
@@ -594,16 +595,17 @@ index 0000000..bf1568c
 +}
 diff --git a/runtime/ap_rewards.c b/runtime/ap_rewards.c
 new file mode 100644
-index 0000000..2f33368
+index 0000000..14b3656
 --- /dev/null
 +++ b/runtime/ap_rewards.c
-@@ -0,0 +1,550 @@
+@@ -0,0 +1,562 @@
 +// Archipelago: what a chest, a Korok, a shrine, a shop's shelf... shows. The overlay's files all name the Archipelago
 +// Item; its ap_rewards.txt (botw_ap tools/real_rewards.py, which says what its lines are) lists the bytes that name
 +// something else there. As the game reads a file, they are made to say
 +//   - what the game put there, where this seed has no check;
 +//   - the look-alike of the item, where the check holds one of the player's own (Item_AP_<code>: tools/own_items.py);
-+//   - the Archipelago Item, as they do, where it holds another player's.
++//   - the Archipelago Item, as they do, where it holds another player's;
++//   - Hestu's prices for the seed (hestu_max_price): what a trade asks for, takes, and the message that says it.
 +// Only the server knows (runtime/ui/ap_room.mm asks it), and the game reads some files before it's asked:
 +// <data>/ap/seed_checks.txt keeps the last answer. The game keeps a few of those files, and what it made of some (the
 +// map's units and the Koroks' event, unpacked while the title is on): a new answer is written wherever they are in its
@@ -629,7 +631,7 @@ index 0000000..2f33368
 +    uint32_t off, flag, whose;  // flag: that one not a check, the game's own byte (0: never); whose: the check whose item it
 +    uint8_t ap, own, k;         // names, or a chest's number (chest)
 +    int8_t table;
-+    bool chest;
++    bool chest, price;           // (price: whose is what the trade costs in the game)
 +    _Atomic uint8_t want;
 +} Swap;
 +enum { WAY = -2, PLAIN };  // (a Swap without a table: a chest's way to its name; a byte that only has the game's own)
@@ -661,7 +663,8 @@ index 0000000..2f33368
 +static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 +static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;  // the seed's checks and the place Link is at
 +static Check *g_checks;
-+static int g_nchecks;
++static int g_nchecks, g_most;    // (g_most: what Hestu asks for at most; 0: his own prices)
++static bool g_prices;            // the list has them
 +static uint32_t g_here[NWHERE];  // each shared event's check now
 +static atomic_int g_dungeon = -1;  // (the shrine read last)
 +
@@ -706,6 +709,7 @@ index 0000000..2f33368
 +    if (!g_nchecks) return s->ap;
 +    if (s->flag && place(s->flag) && !check(place(s->flag))) return s->own;
 +    if (s->table == WAY) return (uint8_t)(g_chests[s->whose].name >> 8 * s->k);
++    if (s->price) return g_tables[s->table].v[g_most && g_most < (int)s->whose ? g_most : (int)s->whose][s->k];
 +    if (s->table < 0) return s->ap;
 +    int code = s->chest ? g_chests[s->whose].code : code_at(place(s->whose));
 +    return code > 0 ? g_tables[s->table].v[code][s->k] : s->ap;
@@ -717,7 +721,7 @@ index 0000000..2f33368
 +    if (!here) name_chests();
 +    for (int i = 0; i < g_nfiles; i++)
 +        for (Swap *s = g_swaps + g_files[i].first, *e = s + g_files[i].n; s < e; s++) {
-+            if (here && (s->table < 0 || s->chest || s->whose >= NWHERE) && (!s->flag || s->flag >= NWHERE)) continue;
++            if (here && (s->table < 0 || s->chest || s->price || s->whose >= NWHERE) && (!s->flag || s->flag >= NWHERE)) continue;
 +            uint8_t w = choose(s);
 +            if (atomic_exchange(&s->want, w) != w && (g_files[i].kind == KEPT || g_files[i].kind == UNPACKED)) kept = true;
 +        }
@@ -811,12 +815,13 @@ index 0000000..2f33368
 +                sscanf(line, "%llu %x %x %15s %15s %u %15s", &x, &ap, &own, c, t, &k, w) < 4) return false;
 +            Swap *s = &g_swaps[g_nswaps];
 +            *s = (Swap){.off = (uint32_t)x, .flag = whose(c), .whose = whose(w[0] ? w : "-"), .ap = (uint8_t)ap,
-+                        .own = (uint8_t)own, .k = (uint8_t)(k & 3), .table = PLAIN, .chest = *w == '#'};
-+            if (s->chest) s->whose = (uint32_t)strtoul(w + 1, NULL, 10);
++                        .own = (uint8_t)own, .k = (uint8_t)(k & 3), .table = PLAIN, .chest = *w == '#', .price = *w == '$'};
++            if (s->chest || s->price) s->whose = (uint32_t)strtoul(w + 1, NULL, 10);
 +            if (!strcmp(t, "S")) s->table = WAY;
 +            for (int i = 0; *t && i < g_ntables; i++)
 +                if (!strcmp(g_tables[i].name, t)) s->table = (int8_t)i;
-+            if ((*t && s->table == PLAIN) || (s->table == WAY && !s->chest) || (s->chest && s->whose >= (uint32_t)g_nchests)) return false;
++            if ((*t && s->table == PLAIN) || (s->table == WAY && !s->chest) || (s->chest && s->whose >= (uint32_t)g_nchests) || (s->price && (s->table < 0 || s->whose >= CODES))) return false;
++            g_prices |= s->price;
 +            atomic_init(&s->want, s->ap);
 +            g_nswaps++, g_files[g_nfiles - 1].n++;
 +        }
@@ -853,7 +858,7 @@ index 0000000..2f33368
 +    for (int i = 0; i < g_nswaps; i++) {
 +        const Swap *s = &g_swaps[i];
 +        if (s->flag) g_own[g_nown++] = s->flag;
-+        if (!s->chest && s->whose >= NWHERE && s->table >= 0 && !strcmp(g_tables[s->table].name, "N")) g_shown[g_nshown++] = s->whose;
++        if (!s->chest && !s->price && s->whose >= NWHERE && s->table >= 0 && !strcmp(g_tables[s->table].name, "N")) g_shown[g_nshown++] = s->whose;
 +    }
 +    for (int i = 0; i < g_nchests; i++) g_shown[g_nshown++] = g_chests[i].flag;
 +    for (int i = 0; i < g_nplaces; i++) g_shown[g_nshown++] = g_places[i].flag;
@@ -884,6 +889,7 @@ index 0000000..2f33368
 +        while (fgets(line, sizeof line, f)) {
 +            unsigned v;
 +            char c[8] = "00";
++            if (sscanf(line, "most %d", &g_most) == 1) continue;
 +            if (sscanf(line, "%x %7s", &v, c) < 1 || !GROW(g_checks, g_nchecks, cap, 2048)) continue;
 +            int code = code_of(c);
 +            g_checks[g_nchecks++] = (Check){v, code > 0 ? code : 0};
@@ -941,6 +947,11 @@ index 0000000..2f33368
 +bool ap_reward_koroks(void) {
 +    pthread_once(&g_once, load);
 +    return among(g_own, g_nown, KOROK);
++}
++
++bool ap_reward_prices(void) {
++    pthread_once(&g_once, load);
++    return g_prices;
 +}
 +
 +// Does this check show its item as it's found (a chest, a shrine's end, a quest's gift...)? Not the shops': theirs says
@@ -1095,8 +1106,9 @@ index 0000000..2f33368
 +    return NULL;
 +}
 +
-+// The seed the client is connected to: its checks' flags, and the look-alike of each one's item (0: not the player's)
-+void ap_rewards_seed(const uint32_t *flags, const int *codes, int n) {
++// The seed the client is connected to: its checks' flags, and the look-alike of each one's item (0: not the player's);
++// what Hestu asks for at most
++void ap_rewards_seed(const uint32_t *flags, const int *codes, int n, int most) {
 +    pthread_once(&g_once, load);
 +    if (!g_nswaps || n <= 0) return;
 +    Check *c = malloc(sizeof *c * (size_t)n);
@@ -1105,12 +1117,12 @@ index 0000000..2f33368
 +    for (int i = 0; i < n; i++) c[i] = (Check){flags[i], codes[i]}, own += codes[i] > 0;
 +    qsort(c, (size_t)n, sizeof *c, by_flag);
 +    pthread_mutex_lock(&g_mu);
-+    bool same = n == g_nchecks && !memcmp(c, g_checks, sizeof *c * (size_t)n), kept = false;
++    bool same = n == g_nchecks && most == g_most && !memcmp(c, g_checks, sizeof *c * (size_t)n), kept = false;
 +    if (same) {
 +        free(c);
 +    } else {
 +        free(g_checks);
-+        g_checks = c, g_nchecks = n;
++        g_checks = c, g_nchecks = n, g_most = most;
 +        kept = choose_all(false);
 +        static const char DIGIT[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 +        char path[1200], part[1210];
@@ -1120,6 +1132,7 @@ index 0000000..2f33368
 +        snprintf(part, sizeof part, "%s.part", path);  // (whole or not at all: the game may be closed any time)
 +        FILE *f = fopen(part, "w");
 +        if (f) {
++            if (most) fprintf(f, "most %d\n", most);
 +            for (int i = 0; i < n; i++) fprintf(f, "%08x %c%c\n", c[i].flag, DIGIT[c[i].code / 36], DIGIT[c[i].code % 36]);
 +            if (!fclose(f)) remove(path), rename(part, path);
 +        }
@@ -2652,10 +2665,10 @@ index 0000000..7478aa6
 +}
 diff --git a/runtime/ui/ap_client.h b/runtime/ui/ap_client.h
 new file mode 100644
-index 0000000..86740d3
+index 0000000..c4cb2cd
 --- /dev/null
 +++ b/runtime/ui/ap_client.h
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,262 @@
 +// The Archipelago client's own parts, and what they share:
 +//   ap_ws.mm       the websocket
 +//   ap_room.mm     the connection and the room: packets, names, the slot's data, what is sent
@@ -2736,10 +2749,11 @@ index 0000000..86740d3
 +struct KeyChest { uint32_t chest, key, door; };
 +struct SlotData {
 +    std::string version;                                      // the world's ("": before 0.9.0)
-+    int goal = 0, hearts = 10;
++    int goal = 0, hearts = 10, most = 0;                      // (most: what Hestu asks for at most, 0: his own prices)
 +    bool region_lock = false, strict = false, small_keys = false;
 +    std::map<int64_t, std::vector<Step>> actions;
 +    std::map<int64_t, int> seeds;                             // how many Korok Seeds an item is
++    std::map<uint32_t, int> trades;                           // how many logic expects for each of Hestu's checks
 +    std::vector<Goal> goals;
 +    std::map<int64_t, Counter> counters;
 +    std::vector<Vanilla> vanilla;
@@ -2860,6 +2874,7 @@ index 0000000..86740d3
 +    bool connected = false, lock = false;
 +    int hearts = 10, heart_count = 0, seeds = 0;
 +    bool maracas = false, keys = false, strict = false;
++    std::map<uint32_t, int> trades;                           // (SlotData's)
 +    uint64_t have = 0;                                        // the needs met, a bit each
 +    uint16_t open = 0;                                        // the regions Link can reach
 +    std::vector<int8_t> state;                                // each point's
@@ -3161,10 +3176,10 @@ index 0000000..21750eb
 +}
 diff --git a/runtime/ui/ap_logic.mm b/runtime/ui/ap_logic.mm
 new file mode 100644
-index 0000000..3e3cf88
+index 0000000..bc9efe9
 --- /dev/null
 +++ b/runtime/ui/ap_logic.mm
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,205 @@
 +// The world's logic as the tracker has it, and the View: a picture of the seed - every check's state, the counts by
 +// kind, region and category, the goal's lines, the key items - made again only when something it shows changed (an item,
 +// a check, a hint, a region), and read by everything that draws without waiting for anyone.
@@ -3216,9 +3231,14 @@ index 0000000..3e3cf88
 +    return open;
 +}
 +
++int seeds_for(const View &v, const ApPoint &p) {  // (the seed's prices; the table's: Hestu's own)
++    auto t = p.seeds ? v.trades.find(p.hash) : v.trades.end();
++    return t != v.trades.end() ? t->second : p.seeds;
++}
++
 +bool ok(const View &v, const ApPoint &p) {
 +    uint64_t all = p.all | (v.strict && p.strict ? RUNES : 0);
-+    return !(all & ~v.have) && (!p.any || p.any & v.have) && (!p.seeds || (v.maracas && v.seeds >= p.seeds)) &&
++    return !(all & ~v.have) && (!p.any || p.any & v.have) && (!p.seeds || (v.maracas && v.seeds >= seeds_for(v, p))) &&
 +           (!v.lock || !(p.regions & ~v.open));
 +}
 +}  // namespace
@@ -3251,7 +3271,7 @@ index 0000000..3e3cf88
 +    v.connected = room.connected;
 +    if (room.connected) {
 +        const SlotData &d = room.data;
-+        v.lock = d.region_lock, v.hearts = d.hearts, v.keys = d.small_keys, v.strict = d.strict;
++        v.lock = d.region_lock, v.hearts = d.hearts, v.keys = d.small_keys, v.strict = d.strict, v.trades = d.trades;
 +        int freed = 0, camera = 0;
 +        for (int i = 0; i < AP_NEED_COUNT; i++) {
 +            const ApNeed &n = AP_NEEDS[i];
@@ -3350,7 +3370,7 @@ index 0000000..3e3cf88
 +    if (!one) add(either);
 +    for (const ApNeed &n : AP_NEEDS)
 +        if (p.seeds && !v.maracas && n.id == AP_MARACAS) add(need_name(n));
-+    if (p.seeds) counted(p.seeds, v.seeds, tr("Korok Seeds"));
++    if (p.seeds) counted(seeds_for(v, p), v.seeds, tr("Korok Seeds"));
 +    int maps = 0, r1 = -1;
 +    for (int r = 0; v.lock && r < REGIONS; r++)
 +        if (p.regions >> r & 1 && !(v.open >> r & 1)) maps++, r1 = r1 < 0 || r == p.region ? r : r1;
@@ -4833,10 +4853,10 @@ index 0000000..f857a39
 +}
 diff --git a/runtime/ui/ap_room.mm b/runtime/ui/ap_room.mm
 new file mode 100644
-index 0000000..fcc3d7d
+index 0000000..c191440
 --- /dev/null
 +++ b/runtime/ui/ap_room.mm
-@@ -0,0 +1,563 @@
+@@ -0,0 +1,567 @@
 +// The room: one thread connects (Connect, at the game's start, again when the connection drops) and reads its packets into
 +// `room`; the names come from the server's data packages, the slot's data once with Connected (worlds/botw
 +// fill_slot_data). Archipelago's network protocol: https://archipelago.gg/tutorial - "Network Protocol".
@@ -4940,12 +4960,14 @@ index 0000000..fcc3d7d
 +    s.version = d.value("version", "");
 +    s.goal = d.value("goal", 0), s.hearts = d.value("master_sword_hearts", 10);
 +    s.region_lock = d.value("region_lock", false), s.strict = d.value("rune_logic", 1) == 0;
++    s.most = d.value("hestu_most", 0);
 +    s.small_keys = d.value("options", none).value("randomize_small_keys", 0) != 0;
 +    // (each named before its loop: items() of a temporary dangles)
 +    const json actions = d.value("actions", none), counters = d.value("counters", none), vanilla = d.value("vanilla", none),
-+               seeds = d.value("seeds", none);
++               seeds = d.value("seeds", none), trades = d.value("hestu_seeds", none);
 +    for (auto &[id, a] : actions.items()) s.actions[std::stoll(id)] = read_steps(a);
 +    for (auto &[id, n] : seeds.items()) s.seeds[std::stoll(id)] = n.get<int>();
++    for (auto &[id, n] : trades.items()) s.trades[(uint32_t)(std::stoll(id) - LOC_BASE)] = n.get<int>();
 +    for (auto &[id, c] : counters.items()) s.counters[std::stoll(id)] = {gdt_hash(c[0].get<std::string>().c_str()), c[1].get<int>()};
 +    for (auto &[id, a] : vanilla.items()) s.vanilla.push_back({std::stoll(id), (uint32_t)(std::stoll(id) - LOC_BASE), read_steps(a)});
 +    for (const json &f : d.value("shops_off", list)) s.shops_off.push_back(gdt_hash(f.get<std::string>().c_str()));
@@ -5104,7 +5126,7 @@ index 0000000..fcc3d7d
 +        flags.push_back((uint32_t)(loc - LOC_BASE));
 +        codes.push_back(held.player == room.slot ? ap_reward_code(item, copy) : 0);
 +    }
-+    ap_rewards_seed(flags.data(), codes.data(), (int)flags.size());
++    ap_rewards_seed(flags.data(), codes.data(), (int)flags.size(), room.data.most);
 +}
 +
 +// ---- packets from the server (room.lock held; DataPackage's: before)
@@ -5162,6 +5184,8 @@ index 0000000..fcc3d7d
 +                      {{"cmd", "Get"}, {"keys", {hints_key()}}}, {{"cmd", "SetNotify"}, {"keys", {hints_key()}}}}));
 +    show_connected();
 +    notify(NOTE_GAME, {{tr("Connected to the multiworld as "), CREAM}, {room.me, PLAYER}});
++    if (room.data.most && !ap_reward_prices())  // (his trades would take more seeds than the multiworld has)
++        notify(NOTE_GAME, {{tr("Hestu's prices can't change: make the mod's game files again (tools/build_overlay.py)"), CREAM}});
 +    LOG("[ap] room: seed %s, slot %d, world %s, %zu checks\n", room.seed.c_str(), room.slot,
 +        room.data.version.empty() ? "before 0.9.0" : room.data.version.c_str(), checks.size());
 +}
@@ -5935,7 +5959,7 @@ index 0000000..61659a6
 +}
 diff --git a/runtime/ui/ap_world.inc b/runtime/ui/ap_world.inc
 new file mode 100644
-index 0000000..883eba8
+index 0000000..8d0e643
 --- /dev/null
 +++ b/runtime/ui/ap_world.inc
 @@ -0,0 +1,4121 @@
@@ -5978,7 +6002,7 @@ index 0000000..883eba8
 +    {"Compendium", 6}, {"Location", 6}, {"Minigame", 6}, {"Rune Upgrade", 6}};
 +const int AP_CATEGORY_COUNT = 19;
 +const int64_t AP_KOROK_SEED = 7377000028LL, AP_MARACAS = 7377000060LL;
-+// {flag hash (a check's id - 7400000000), x, z, category, region, strict, seeds, regions, all, any}, by hash
++// {flag hash (a check's id - 7400000000), x, z, category, region, strict, seeds, regions, all, any}, by hash (seeds: at Hestu's own prices)
 +const ApPoint AP_POINTS[] = {
 +{0x00063b0eu, 251, -1980, 11, 4, 0, 0, 0x10, 0x10ull, 0x0ull},
 +{0x0023285fu, 2967, 3502, 4, 13, 1, 0, 0x2000, 0x10ull, 0x0ull},
@@ -10527,10 +10551,10 @@ index d777aec..988c8c6 100644
      if (g_cap_row && bind_capture_active(&d, &s, &ms)) cap_slot_was = s;
      if (g_cap_row && !bind_capture_active(&d, &s, &ms)) {
 diff --git a/runtime/ui/i18n/fr.inc b/runtime/ui/i18n/fr.inc
-index 5548331..9909399 100644
+index 5548331..3d3136c 100644
 --- a/runtime/ui/i18n/fr.inc
 +++ b/runtime/ui/i18n/fr.inc
-@@ -1783,3 +1783,260 @@ T("Couldn't finish: %s", "Impossible de terminer : %s")
+@@ -1783,3 +1783,261 @@ T("Couldn't finish: %s", "Impossible de terminer : %s")
  T("Install sets up SWMM+ first, the mod manager that installs the packs; then Configuration opens again and you press Install once more.", "Installer met d'abord en place SWMM+, le gestionnaire de mods qui installe les packs ; puis la Configuration se rouvre et tu appuies de nouveau sur Installer.")
  T("SWMM+'s mods are off on the Mods page, so Play doesn't load the pack.", "Les mods de SWMM+ sont désactivés dans la page Mods : Jouer ne charge donc pas le pack.")
  T("Downloaded from the author's GameBanana page and converted on your PC by SWMM+: nothing of them comes with Savage Wind. Licence: CC BY-NC-ND 4.0.", "Téléchargés depuis la page GameBanana de l'auteur et convertis sur ton PC par SWMM+ : rien d'eux n'est fourni avec Savage Wind. Licence : CC BY-NC-ND 4.0.")
@@ -10580,6 +10604,7 @@ index 5548331..9909399 100644
 +T("The thief found nothing to take.", "Le voleur n'a rien trouvé à prendre.")
 +T("The fog is too thick to go on. You need the %s Map.", "Le brouillard est trop épais pour continuer. Il vous faut la carte de cette région : %s.")
 +T("Restart the game once to see your own items everywhere", "Relancez le jeu une fois pour voir vos propres objets partout")
++T("Hestu's prices can't change: make the mod's game files again (tools/build_overlay.py)", "Les prix de Noïa ne peuvent pas changer : refaites les fichiers de jeu du mod (tools/build_overlay.py)")
 +T("Divine Beasts", "Créatures divines")
 +T("Champion Powers", "Pouvoirs des Prodiges")
 +T("Master Sword", "Épée de Légende")

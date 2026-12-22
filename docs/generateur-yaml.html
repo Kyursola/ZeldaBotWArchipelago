@@ -69,6 +69,7 @@
   select { max-width: 270px; }
   .range { display: flex; align-items: center; gap: 12px; }
   .range input[type=range] { width: 150px; accent-color: var(--slate); }
+  .range output { width: 76px; padding-right: 11px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   .unit { width: 1em; margin-left: -6px; color: var(--soft); }
 
   /* a shrine's colours: amber until it is on, then blue */
@@ -207,6 +208,8 @@ const TRAPS = [["Thunderstorm Trap", "Orage"], ["Midnight Trap", "Minuit"], ["Bl
   ["Ouch Trap", "Moitié des cœurs"], ["Rupee Drain Trap", "Perte de rubis"], ["Warp Trap", "Téléporté à un relais"],
   ["Heat Trap", "Chaleur"], ["Cold Trap", "Froid"], ["Fire Trap", "Feu"], ["Fog Trap", "Brouillard"], ["Darkness Trap", "Ténèbres"],
   ["Thief Trap", "Voleur"], ["Blood Moon Trap", "Lune de sang"]].map(x => [...x, 1]);
+// what Hestu asks for his 35 slots: [price, how many slots cost it] (worlds/botw/data/locations.json)
+const HESTU = [[1, 3], [2, 3], [3, 3], [4, 1], [5, 3], [8, 2], [10, 5], [12, 2], [15, 5], [17, 2], [20, 1], [25, 2], [35, 1], [45, 1], [55, 1]];
 const SHOP_TYPES = ["Town Shops", "Beedle", "Kilton and Tech Labs", "Traveling Merchants"];
 
 // ready-made sets of options (worlds/botw/options.py PRESETS): what they change from the defaults
@@ -221,7 +224,8 @@ const PRESETS = {
                shop_sanity: true, shop_types: SHOP_TYPES, randomize_small_keys: true},
 };
 
-// The options. t: toggle, c: choice, r: range, s: shop types, w: weights. cats: the categories of checks it turns on.
+// The options. t: toggle, c: choice (slide: on a slider), r: range, s: shop types, w: weights. cats: the categories of
+// checks it turns on.
 // share: a percentage of them. sub: shown under the one above, while when(state). Their words: TEXT.
 const SECTIONS = [
   {id: "goal", options: [
@@ -242,6 +246,7 @@ const SECTIONS = [
     {key: "memories", t: "t", def: true, cats: ["Memory"]},
     {key: "quests", t: "t", def: true, cats: ["Main Quest", "Shrine Quest", "Side Quest"]},
     {key: "hestu", t: "t", def: true, cats: ["Hestu"]},
+    {key: "hestu_max_price", t: "c", def: "55", choices: HESTU.map(x => String(x[0])), slide: true, sub: true, when: s => s.hestu},
     {key: "korok_seeds_per_item", t: "c", def: "1", choices: ["1", "3", "5", "10"], sub: true, when: s => s.hestu},
     {key: "minigames", t: "t", def: false, cats: ["Minigame"]},
     {key: "compendium", t: "t", def: false, cats: ["Compendium"]},
@@ -273,7 +278,7 @@ const SECTIONS = [
   ]},
 ];
 
-// ---- the words. options: [name, what it does (may be ""), its choices]
+// ---- the words. options: [name, what it does (may be "", or a function of the state), its choices]
 const TEXT = {
   en: {
     page: "YAML generator - Breath of the Wild (Savage Wind) for Archipelago",
@@ -309,15 +314,16 @@ const TEXT = {
       required_champion_powers: ["Champion powers to receive", "Mipha's Grace, Daruk's Protection, Revali's Gale, Urbosa's Fury."],
       goal_needs_master_sword: ["Master Sword required", ""],
       goal_needs_divine_beasts: ["Four Divine Beasts required", ""],
-      koroks: ["Korok Seeds", "How many of the 900 are checks. The others work as usual."],
-      chests: ["Overworld chests", "How many of them are checks. The others keep their usual contents."],
+      koroks: ["Korok Seeds", "How many of the 900 are checks. They are drawn at random and shown on your map. The others work as usual."],
+      chests: ["Overworld chests", "How many are checks. They are drawn at random and shown on your map. The others keep their usual contents."],
       shrine_chests: ["Shrine chests", ""],
       divine_beast_chests: ["Divine Beast chests", ""],
       towers: ["Sheikah Towers", ""],
       memories: ["Memories", ""],
       quests: ["Quests", "Main, shrine and side quests."],
-      hestu: ["Hestu", "His pouch upgrades. Adds 441 Korok Seeds to the items to find."],
-      korok_seeds_per_item: ["Seeds per item", "More at once leaves room for other items."],
+      hestu: ["Hestu", "His pouch upgrades are checks. The Korok Seeds to pay him are items to find."],
+      hestu_max_price: ["Highest price", s => `The most seeds he asks for one slot. You need ${seeds(s)} for all of them.`],
+      korok_seeds_per_item: ["Seeds per item", s => `How many you get at once. That makes ${seedItems(s)} items to find at most.`],
       minigames: ["Minigames", "Races, archery, snowball bowling..."],
       compendium: ["Hyrule Compendium", "A photo of each entry. You need the Camera first."],
       boss_sanity: ["Overworld bosses", "Each Hinox, Stalnox, Talus and Molduga."],
@@ -391,15 +397,16 @@ const TEXT = {
       required_champion_powers: ["Pouvoirs des Prodiges à recevoir", "Prière de Mipha, Protection de Daruk, Rafale de Revali, Colère d'Urbosa."],
       goal_needs_master_sword: ["Épée de Légende exigée", ""],
       goal_needs_divine_beasts: ["4 Créatures divines exigées", ""],
-      koroks: ["Noix korogu", "Combien des 900 sont des checks. Les autres marchent comme d'habitude."],
-      chests: ["Coffres du monde ouvert", "Combien sont des checks. Les autres gardent leur contenu habituel."],
+      koroks: ["Noix korogu", "Combien des 900 sont des checks. Ils sont tirés au sort et affichés sur ta carte. Les autres marchent comme d'habitude."],
+      chests: ["Coffres du monde ouvert", "Combien sont des checks. Ils sont tirés au sort et affichés sur ta carte. Les autres gardent leur contenu habituel."],
       shrine_chests: ["Coffres des sanctuaires", ""],
       divine_beast_chests: ["Coffres des Créatures divines", ""],
       towers: ["Tours Sheikah", ""],
       memories: ["Souvenirs", ""],
       quests: ["Quêtes", "Principales, annexes et de sanctuaire."],
-      hestu: ["Noïa", "Ses agrandissements de sacoche. Ajoute 441 noix korogu aux objets à trouver."],
-      korok_seeds_per_item: ["Noix par objet", "En recevoir plus à la fois laisse de la place aux autres objets."],
+      hestu: ["Noïa", "Ses agrandissements de sacoche sont des checks. Les noix korogu pour le payer sont des objets à trouver."],
+      hestu_max_price: ["Prix maximum", s => `Le plus de noix qu'il demande pour un emplacement. Il t'en faut ${seeds(s)} pour tous les acheter.`],
+      korok_seeds_per_item: ["Noix par objet", s => `Combien tu en reçois à la fois. Ça fait ${seedItems(s)} objets à trouver au plus.`],
       minigames: ["Mini-jeux", "Courses, tir à l'arc, bowling des neiges..."],
       compendium: ["Encyclopédie", "Une photo de chaque entrée. Il faut d'abord l'appareil photo."],
       boss_sanity: ["Boss du monde ouvert", "Chaque Hinox, Stalhinox, Lithorok et Moldarquor."],
@@ -489,6 +496,9 @@ function count(s, cats) {
   for (const [cat, k] of Object.entries(shared)) n += share(k, s[CATEGORY_OPTION[cat]]);
   return n;
 }
+// Hestu: the seeds all of his slots cost, and the items they come in (worlds/botw/__init__.py _seeds)
+const seeds = s => HESTU.reduce((n, [price, slots]) => n + slots * Math.min(price, +s.hestu_max_price), 0);
+const seedItems = s => Math.floor(seeds(s) / +s.korok_seeds_per_item) + seeds(s) % +s.korok_seeds_per_item;
 const alwaysCount = s => count(s, ["Shrine", "Rune Terminal", "Rune Upgrade", "Divine Beast"]);
 const number = n => n.toLocaleString(lang === "fr" ? "fr-FR" : "en-US");
 const withPreset = p => ({...defaults(), name: state.name, description: state.description, ...structuredClone(PRESETS[p])});
@@ -528,7 +538,8 @@ function numberBox(o, get, set, name, id) {
 }
 
 function row(o) {
-  const T = TEXT[lang], [name, desc, choices] = T.options[o.key], id = "c-" + o.key, cls = o.sub ? " sub" : "";
+  const T = TEXT[lang], [name, words, choices] = T.options[o.key], id = "c-" + o.key, cls = o.sub ? " sub" : "";
+  const desc = typeof words === "function" ? words(state) : words;
   const n = o.cats ? el("span", {class: "n", id: "n-" + o.key, title: T.count}) : null, warn = el("span", {class: "warn", id: "w-" + o.key});
   if (o.t === "t") {
     const box = el("input", {type: "checkbox", role: "switch", class: "switch", id});
@@ -555,7 +566,14 @@ function row(o) {
     return el("div", {class: "row" + cls, id: "row-" + o.key, role: "group", "aria-label": name}, list, warn);
   }
   let control;
-  if (o.t === "c") {
+  if (o.slide) {
+    const slide = el("input", {type: "range", min: 0, max: o.choices.length - 1, step: 1, id}), at = el("output", {for: id});
+    const say = () => { at.textContent = state[o.key]; slide.setAttribute("aria-valuetext", state[o.key]); };
+    slide.value = o.choices.indexOf(state[o.key]);
+    slide.oninput = () => { state[o.key] = o.choices[slide.value]; say(); update(); };
+    say();
+    control = el("span", {class: "range"}, slide, at);
+  } else if (o.t === "c") {
     control = el("select", {id}, ...o.choices.map(v => el("option", {value: v, text: choices ? choices[v] : v})));
     control.value = state[o.key];
     control.onchange = () => { state[o.key] = control.value; update(); };
@@ -600,6 +618,8 @@ function update() {
   const T = TEXT[lang], s = state;
   for (const o of OPTIONS) {
     if (o.when) $("row-" + o.key).hidden = !o.when(s);
+    const words = T.options[o.key][1];
+    if (typeof words === "function") $("row-" + o.key).querySelector(".desc").textContent = words(s);
     if (!o.cats) continue;
     const n = count(s, o.cats), on = !!s[o.key];
     $("n-" + o.key).textContent = number(n);

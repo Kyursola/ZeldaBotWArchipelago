@@ -146,14 +146,37 @@ class Minigames(Toggle):
 
 class Hestu(DefaultOnToggle):
     """Hestu's 35 pouch upgrades and his gift are checks: trading him Korok Seeds sends a check instead of adding a
-    slot. Weapon, Bow and Shield Slots come from the multiworld either way, and 441 Korok Seeds join the pool."""
+    slot. Weapon, Bow and Shield Slots come from the multiworld either way, and the Korok Seeds he takes join the pool."""
     display_name = "Hestu"
+
+
+class HestuMaxPrice(Choice):
+    """With Hestu on, the most Korok Seeds he asks for one slot: his dearer trades come down to it, and there are that many
+    fewer seeds to find. All of his trades take 441 seeds at his own prices (55 for the dearest), 253 with 10 at most, 147
+    with 5, 35 with 1. The game shows the new prices."""
+    display_name = "Hestu's Highest Price"
+    option_1 = 1
+    option_2 = 2
+    option_3 = 3
+    option_4 = 4
+    option_5 = 5
+    option_8 = 8
+    option_10 = 10
+    option_12 = 12
+    option_15 = 15
+    option_17 = 17
+    option_20 = 20
+    option_25 = 25
+    option_35 = 35
+    option_45 = 45
+    option_55 = 55
+    default = 55
 
 
 class KorokSeedsPerItem(Choice):
     """With Hestu on, how many Korok Seeds each Korok Seed item of the multiworld gives. More of them leave more room for
-    other items: the 441 seeds take 441 items one by one, 45 by tens. When there are too few checks for the seeds, they
-    come in bigger handfuls than asked."""
+    other items: Hestu's 441 seeds take 441 items one by one, 45 by tens. When there are too few checks for the seeds,
+    they come in bigger handfuls than asked."""
     display_name = "Korok Seeds per Item"
     option_1 = 1
     option_3 = 3
@@ -300,6 +323,7 @@ class BotWOptions(PerGameCommonOptions):
     boss_sanity: BossSanity
     location_sanity: LocationSanity
     hestu: Hestu
+    hestu_max_price: HestuMaxPrice
     korok_seeds_per_item: KorokSeedsPerItem
     dlc: DLC
     master_mode: MasterMode
@@ -323,7 +347,7 @@ GROUPS = [
     OptionGroup("Goal", [Goal, GoalShrines, RequiredChampionPowers, GoalNeedsMasterSword, GoalNeedsDivineBeasts,
                          TriforceShardsRequired, TriforceShardsExtra]),
     OptionGroup("Checks", [Koroks, Chests, ShrineChests, DivineBeastChests, Towers, Memories, Quests, Hestu,
-                           KorokSeedsPerItem, Minigames, Compendium, BossSanity, LocationSanity, DLC, MasterMode]),
+                           HestuMaxPrice, KorokSeedsPerItem, Minigames, Compendium, BossSanity, LocationSanity, DLC, MasterMode]),
     OptionGroup("Shops", [ShopSanity, ShopTypes]),
     OptionGroup("World and Logic", [RandomizeRunesParaglider, EarlyParaglider, RandomizeSmallKeys, RegionLock,
                                     StartingRegions, RuneLogic, MasterSwordHearts]),

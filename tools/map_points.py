@@ -69,7 +69,7 @@ const ApCategory AP_CATEGORIES[] = {{
     {lines([f'{{"{c}", {KINDS.index(KIND_OF.get(c, "Other"))}}}' for c in categories], 5)}}};
 const int AP_CATEGORY_COUNT = {len(categories)};
 const int64_t AP_KOROK_SEED = {ids["Korok Seed"]}LL, AP_MARACAS = {ids[logic.MARACAS]}LL;
-// {{flag hash (a check's id - 7400000000), x, z, category, region, strict, seeds, regions, all, any}}, by hash
+// {{flag hash (a check's id - 7400000000), x, z, category, region, strict, seeds, regions, all, any}}, by hash (seeds: at Hestu's own prices)
 const ApPoint AP_POINTS[] = {{
 {"".join(rows)}}};
 const int AP_POINT_COUNT = {len(rows)};
