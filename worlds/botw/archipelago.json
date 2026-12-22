@@ -1,1 +1,6 @@
-{"game": "Breath of the Wild Savage Wind", "minimum_ap_version": "0.6.8", "world_version": "0.8.4", "authors": ["Boi-027"], "version": 13, "compatible_version": 7}
+{
+    "game": "Breath of the Wild Savage Wind",
+    "minimum_ap_version": "0.6.8",
+    "world_version": "0.9.0",
+    "authors": ["Boi-027"]
+}

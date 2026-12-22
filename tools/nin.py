@@ -1,231 +1,259 @@
-"""Minimal readers for Nintendo Switch BotW formats: Yaz0, SARC, BYML (little-endian). Read-only, no dependencies
-(oead's Yaz0, when it is installed, only makes it faster)."""
+"""Nintendo's formats as Breath of the Wild's Switch files have them: Yaz0 (packed data), SARC (archives), MSBT
+(messages). The others: byml.py, flows.py (event flows), textures.py."""
 import struct
 
-try:
-    from oead import yaz0 as _oead_yaz0
-except ImportError:
-    _oead_yaz0 = None
+import oead
 
 
-def yaz0(data: bytes) -> bytes:
-    if data[:4] != b"Yaz0":
-        return data
-    if _oead_yaz0:  # (native: seconds faster on the big archives)
-        return bytes(_oead_yaz0.decompress(data))
-    size = struct.unpack_from(">I", data, 4)[0]
-    out = bytearray()
-    i = 16
-    while len(out) < size:
-        code = data[i]; i += 1
+# ---- Yaz0
+def yaz0(data):
+    """the data unpacked (as it is, if it wasn't packed)"""
+    return bytes(oead.yaz0.decompress(data)) if data[:4] == b"Yaz0" else bytes(data)
+
+
+def yaz0_align(raw):
+    """what its header says of the buffer the game unpacks it into (a layout: 0x1000; with 0 there, a crash)"""
+    return struct.unpack_from(">I", raw, 8)[0]
+
+
+def yaz0_pack(data, align=0, level=7):
+    return bytes(oead.yaz0.compress(data, data_alignment=align, level=level))
+
+
+def yaz0_store(data, align=0):
+    """Yaz0 without compression, every byte as itself where `stored` says: the game unpacks it like any other"""
+    groups = (len(data) + 7) // 8
+    out = bytearray(16 + groups + len(data))
+    out[:16] = b"Yaz0" + struct.pack(">III", len(data), align, 0)
+    out[16::9] = b"\xff" * groups
+    for k in range(8):
+        out[17 + k::9] = data[k::8]
+    return bytes(out)
+
+
+def stored(at):
+    """where byte `at` of the data is in its yaz0_store"""
+    return 16 + at // 8 * 9 + 1 + at % 8
+
+
+def yaz0_keep(data, align, keep):
+    """packed, but for the bytes at `keep`: each written as itself and copied by nothing else, so that it can be changed in
+    the packed file: (packed, {place: place in the packed file}). Every other piece as oead packs it."""
+    raw = yaz0_pack(data, align, 9)
+    held = bytearray(len(data) + 1)
+    for k in keep:
+        held[k] = 1
+    ops, i, at = [], 16, 0  # (place, None: the byte itself, or the copy's bytes)
+    while at < len(data):
+        code = raw[i]
+        i += 1
         for bit in range(7, -1, -1):
-            if len(out) >= size:
+            if at >= len(data):
                 break
             if code >> bit & 1:
-                out.append(data[i]); i += 1
+                ops.append((at, None))
+                i += 1
+                at += 1
+                continue
+            b1, b2 = raw[i], raw[i + 1]
+            dist, n, step = ((b1 & 0xF) << 8 | b2) + 1, (b1 >> 4) + 2, 2
+            if not b1 >> 4:
+                n, step = raw[i + 2] + 0x12, 3
+            if 1 in held[at - dist:at - dist + n] or 1 in held[at:at + n]:
+                ops += [(k, None) for k in range(at, at + n)]
             else:
-                b1, b2 = data[i], data[i + 1]; i += 2
-                dist = ((b1 & 0xF) << 8 | b2) + 1
-                n = b1 >> 4
-                if n == 0:
-                    n = data[i] + 0x12; i += 1
-                else:
-                    n += 2
-                for _ in range(n):
-                    out.append(out[-dist])
-    return bytes(out)
+                ops.append((at, raw[i:i + step]))
+            i += step
+            at += n
+    out, where = bytearray(raw[:16]), {}
+    for k in range(0, len(ops), 8):
+        head = len(out)
+        out.append(0)
+        for j, (o, copy) in enumerate(ops[k:k + 8]):
+            if copy is None:
+                out[head] |= 0x80 >> j
+                if held[o]:
+                    where[o] = len(out)
+                out.append(data[o])
+            else:
+                out += copy
+    return bytes(out), where
 
 
-def sarc(data: bytes) -> dict:
-    data = yaz0(data)
-    assert data[:4] == b"SARC", "not a SARC"
-    bom = data[6:8]
-    e = "<" if bom == b"\xff\xfe" else ">"
-    data_off = struct.unpack_from(e + "I", data, 0x0C)[0]
-    sfat = 0x14
-    count = struct.unpack_from(e + "H", data, sfat + 6)[0]
-    nodes = sfat + 12
-    sfnt = nodes + count * 16
-    names = sfnt + 8
-    files = {}
-    for k in range(count):
-        _, attr, start, end = struct.unpack_from(e + "IIII", data, nodes + k * 16)
-        name_off = (attr & 0xFFFF) * 4
-        name = data[names + name_off:data.index(b"\0", names + name_off)].decode()
-        files[name] = data[data_off + start:data_off + end]
-    return files
+# ---- SARC
+class Sarc:
+    """An archive's files by name. One put back goes where it was, every other byte of the archive kept (a layout archive
+    laid out anew crashes the game); a bigger one that has no room there goes to the end."""
+    HEAD, NODE = 0x14, 16
 
-
-def yaz0_store(data: bytes, align: int) -> bytes:
-    """Valid Yaz0 without compression (every byte a literal): the game decodes it like any other.
-    align: the original header's (+8): the buffer alignment the game decodes into (layouts: 0x1000, a 0 crashes)."""
-    out = bytearray(b"Yaz0" + struct.pack(">II", len(data), align) + b"\0" * 4)
-    for i in range(0, len(data), 8):
-        out.append(0xFF)
-        out += data[i:i + 8]
-    return bytes(out)
-
-
-def sarc_hash(name: str, key: int = 0x65) -> int:
-    h = 0
-    for c in name.encode():
-        h = (h * key + (c if c < 128 else c - 256)) & 0xFFFFFFFF
-    return h
-
-
-def sarc_write(files: dict, align: dict) -> bytes:
-    """Little-endian SARC; align[name] = the data alignment to keep (from sarc_aligns of the original)."""
-    names = sorted(files, key=sarc_hash)
-    sfnt, name_off = bytearray(), {}
-    for n in names:
-        name_off[n] = len(sfnt)
-        sfnt += n.encode() + b"\0"
-        sfnt += b"\0" * (-len(sfnt) % 4)
-    head = 0x14 + 0xC + 16 * len(names) + 8 + len(sfnt)
-    data_off = head + (-head % max([align.get(n, 4) for n in names] + [4]))
-    blob, nodes = bytearray(), bytearray()
-    for n in names:
-        a = align.get(n, 4)
-        blob += b"\0" * (-(data_off + len(blob)) % a)
-        start = len(blob)
-        blob += files[n]
-        nodes += struct.pack("<IIII", sarc_hash(n), 0x01000000 | name_off[n] // 4, start, len(blob))
-    out = bytearray(b"SARC" + struct.pack("<HHIIHH", 0x14, 0xFEFF, 0, data_off, 0x100, 0))
-    out += b"SFAT" + struct.pack("<HHI", 0xC, len(names), 0x65) + nodes
-    out += b"SFNT" + struct.pack("<HH", 8, 0) + sfnt
-    out += b"\0" * (data_off - len(out)) + blob
-    struct.pack_into("<I", out, 8, len(out))
-    return bytes(out)
-
-
-def sarc_aligns(data: bytes) -> dict:
-    """name -> the largest power of two (up to 0x2000) each file's data offset is aligned to in this SARC."""
-    data = yaz0(data)
-    data_off = struct.unpack_from("<I", data, 0x0C)[0]
-    out = {}
-    for name, (start, _) in _sarc_ranges(data).items():
-        a = 0x2000
-        while (data_off + start) % a:
-            a //= 2
-        out[name] = max(a, 4)
-    return out
-
-
-def sarc_replace_inplace(data: bytes, name: str, new: bytes) -> bytes:
-    """The same SARC with one file's bytes replaced where they are, every other byte unchanged: it must fit in
-    its slot plus the padding before the next file (a re-laid-out layout archive crashes the game)."""
-    data = bytearray(yaz0(data))
-    data_off = struct.unpack_from("<I", data, 0x0C)[0]
-    ranges = _sarc_ranges(data)
-    start, _ = ranges[name]
-    nxt = min([s for s, _ in ranges.values() if s > start] + [len(data) - data_off])
-    if start + len(new) > nxt:  # (bigger: it moves to the end, aligned as big as anything; the rest stays put)
-        data += b"\0" * (-(len(data)) % 0x2000)
-        new_start = len(data) - data_off
-        data += new
-        count = struct.unpack_from("<H", data, 0x14 + 6)[0]
+    def __init__(self, raw):
+        self.data = d = bytearray(yaz0(raw))
+        assert d[:4] == b"SARC" and d[6:8] == b"\xff\xfe", "not a (little-endian) SARC"
+        self.base = struct.unpack_from("<I", d, 0x0C)[0]
+        count = struct.unpack_from("<H", d, self.HEAD + 6)[0]
+        names = self.HEAD + 12 + count * self.NODE + 8
+        self.nodes = {}  # name -> where its line of the file table is
         for k in range(count):
-            o = 0x14 + 12 + k * 16
-            if struct.unpack_from("<I", data, o + 8)[0] == start:
-                struct.pack_into("<II", data, o + 8, new_start, new_start + len(new))
-        struct.pack_into("<I", data, 8, len(data))
-        return bytes(data)
-    data[data_off + start:data_off + nxt] = new + b"\0" * (nxt - start - len(new))
-    count = struct.unpack_from("<H", data, 0x14 + 6)[0]
-    for k in range(count):
-        o = 0x14 + 12 + k * 16
-        if struct.unpack_from("<I", data, o + 8)[0] == start:
-            struct.pack_into("<I", data, o + 12, start + len(new))
-    return bytes(data)
+            node = self.HEAD + 12 + k * self.NODE
+            o = names + (struct.unpack_from("<I", d, node + 4)[0] & 0xFFFF) * 4
+            self.nodes[d[o:d.index(b"\0", o)].decode()] = node
+
+    def _range(self, name):
+        return struct.unpack_from("<II", self.data, self.nodes[name] + 8)
+
+    def __iter__(self):
+        return iter(self.nodes)
+
+    def __contains__(self, name):
+        return name in self.nodes
+
+    def __getitem__(self, name):
+        start, end = self._range(name)
+        return bytes(self.data[self.base + start:self.base + end])
+
+    def items(self):
+        return ((name, self[name]) for name in self.nodes)
+
+    def at(self, name):
+        """where a file starts, in the archive"""
+        return self.base + self._range(name)[0]
+
+    def __setitem__(self, name, new):
+        start = self._range(name)[0]
+        room = min([s for s, _ in map(self._range, self.nodes) if s > start] + [len(self.data) - self.base])
+        if start + len(new) > room:  # (aligned as big as anything is)
+            self.data += bytes(-len(self.data) % 0x2000)
+            start = room = len(self.data) - self.base
+        end = start + len(new)
+        self.data[self.base + start:self.base + max(room, end)] = new + bytes(max(room - end, 0))
+        struct.pack_into("<II", self.data, self.nodes[name] + 8, start, end)
+        struct.pack_into("<I", self.data, 8, len(self.data))
+
+    def __bytes__(self):
+        return bytes(self.data)
 
 
-def _sarc_ranges(data: bytes) -> dict:
-    count = struct.unpack_from("<H", data, 0x14 + 6)[0]
-    nodes, names = 0x14 + 12, 0x14 + 12 + count * 16 + 8
-    out = {}
-    for k in range(count):
-        _, attr, start, end = struct.unpack_from("<IIII", data, nodes + k * 16)
-        o = names + (attr & 0xFFFF) * 4
-        out[data[o:data.index(b"\0", o)].decode()] = (start, end)
-    return out
+def sarc(raw):
+    """{name: bytes} of an archive"""
+    return dict(Sarc(raw).items())
 
 
-def msbt(data: bytes) -> dict:
-    """label -> text (UTF-16; control tags dropped)."""
-    e = "<" if data[8:10] == b"\xff\xfe" else ">"
-    nsec = struct.unpack_from(e + "H", data, 0x0E)[0]
-    o, secs = 0x20, {}
-    for _ in range(nsec):
-        magic, size = data[o:o + 4], struct.unpack_from(e + "I", data, o + 4)[0]
-        secs[magic] = data[o + 16:o + 16 + size]
-        o = (o + 16 + size + 15) & ~15
-    lbl, txt = secs[b"LBL1"], secs[b"TXT2"]
-    n = struct.unpack_from(e + "I", txt, 0)[0]
-    offs = [struct.unpack_from(e + "I", txt, 4 + 4 * k)[0] for k in range(n)] + [len(txt)]
-    texts = []
-    for k in range(n):
-        raw = txt[offs[k]:offs[k + 1]]
-        chars, i = [], 0
-        while i + 1 < len(raw):
-            c = struct.unpack_from(e + "H", raw, i)[0]; i += 2
-            if c == 0x0E:  # tag: group, type, param size, params
-                size = struct.unpack_from(e + "H", raw, i + 4)[0]; i += 6 + size
-            elif c == 0x0F:
-                i += 4
-            elif c:
-                chars.append(chr(c))
-        texts.append("".join(chars))
-    out = {}
-    for k in range(struct.unpack_from(e + "I", lbl, 0)[0]):
-        cnt, off = struct.unpack_from(e + "II", lbl, 4 + 8 * k)
-        for _ in range(cnt):
-            ln = lbl[off]; name = lbl[off + 1:off + 1 + ln].decode()
-            out[name] = texts[struct.unpack_from(e + "I", lbl, off + 1 + ln)[0]]; off += 5 + ln
-    return out
+def sarc_write(files, like=None):
+    """An archive of {name: bytes} laid out anew, as Nintendo's own tool does; like: the (unpacked) one it was, or one of
+    its kind"""
+    w = oead.SarcWriter(oead.Endianness.Little)
+    if like:
+        was = Sarc(like)
+        w = oead.SarcWriter.from_sarc(oead.Sarc(like))
+        if all(was.at(n) % 0x100 == 0 for n in was):  # (an event's pack, which oead doesn't see)
+            w.set_min_alignment(0x100)
+        for name in was.nodes.keys() - files.keys():
+            del w.files[name]
+    for name, data in files.items():
+        w.files[name] = data
+    return bytes(w.write()[1])
 
 
-def byml(data: bytes):
-    data = yaz0(data)
-    e = "<" if data[:2] == b"YB" else ">"
-    u32 = lambda o: struct.unpack_from(e + "I", data, o)[0]
-    keys_off, strs_off, root_off = u32(4), u32(8), u32(12)
+# ---- MSBT
+class Msbt:
+    """A message file: its texts by label, to read (msbt[label], the control tags dropped) and to add to; bytes(msbt) is
+    the file, every other section as it was"""
+    def __init__(self, data):
+        assert data[:8] == b"MsgStdBn" and data[8:10] == b"\xff\xfe", "not a (little-endian) MSBT"
+        self.head, self.sections, self.changed = data[:0x20], {}, False
+        o = 0x20
+        for _ in range(struct.unpack_from("<H", data, 0x0E)[0]):
+            size = struct.unpack_from("<I", data, o + 4)[0]
+            self.sections[bytes(data[o:o + 4])] = bytes(data[o + 16:o + 16 + size])
+            o = o + 16 + size + 15 & ~15
+        text, labels = self.sections[b"TXT2"], self.sections[b"LBL1"]
+        n = struct.unpack_from("<I", text, 0)[0]
+        at = [*struct.unpack_from(f"<{n}I", text, 4), len(text)]
+        self.texts = [text[a:b] for a, b in zip(at, at[1:])]  # (as they are: UTF-16, their tags in)
+        self.buckets, self.number = [], {}  # each bucket's labels, in order; label -> its text's number
+        for b in range(struct.unpack_from("<I", labels, 0)[0]):
+            count, o = struct.unpack_from("<II", labels, 4 + 8 * b)
+            self.buckets.append([])
+            for _ in range(count):
+                name = labels[o + 1:o + 1 + labels[o]].decode()
+                o += 1 + labels[o]
+                self.buckets[-1].append(name)
+                self.number[name] = struct.unpack_from("<I", labels, o)[0]
+                o += 4
 
-    def table(off):
-        if not off:
-            return []
-        n = u32(off) >> 8
-        return [data[off + u32(off + 4 + 4 * k):data.index(b"\0", off + u32(off + 4 + 4 * k))].decode("utf8", "replace")
-                for k in range(n)]
+    def __iter__(self):
+        return iter(self.number)
 
-    keys, strs = table(keys_off), table(strs_off)
+    def __contains__(self, label):
+        return label in self.number
 
-    def node(t, v):
-        if t == 0xA0: return strs[v]
-        if t == 0xC0: return arr(v)
-        if t == 0xC1: return dct(v)
-        if t == 0xD0: return bool(v)
-        if t == 0xD1: return struct.unpack(e + "i", struct.pack(e + "I", v))[0]
-        if t == 0xD2: return struct.unpack(e + "f", struct.pack(e + "I", v))[0]
-        if t == 0xD3: return v
-        if t in (0xD4, 0xD5, 0xD6): return struct.unpack_from(e + ("q" if t == 0xD4 else "Q" if t == 0xD5 else "d"), data, v)[0]
-        if t == 0xFF: return None
-        return v
+    def __getitem__(self, label):
+        raw, out, i = self.texts[self.number[label]], [], 0
+        chars = struct.unpack(f"<{len(raw) // 2}H", raw[:len(raw) & ~1])
+        while i < len(chars):
+            if chars[i] == 0x0E:  # (a tag: its group, its type, how many bytes follow)
+                i += 4 + chars[i + 3] // 2
+            elif chars[i] == 0x0F:
+                i += 3
+            else:
+                if chars[i]:
+                    out.append(chr(chars[i]))
+                i += 1
+        return "".join(out)
 
-    def arr(off):
-        n = u32(off) >> 8
-        types = data[off + 4:off + 4 + n]
-        base = off + 4 + ((n + 3) & ~3)
-        return [node(types[k], u32(base + 4 * k)) for k in range(n)]
+    def items(self):
+        return ((label, self[label]) for label in self.number)
 
-    def dct(off):
-        n = u32(off) >> 8
-        out = {}
-        for k in range(n):
-            o = off + 4 + 8 * k
-            w = u32(o)
-            key, t = (w & 0xFFFFFF, w >> 24) if e == "<" else (w >> 8, w & 0xFF)
-            out[keys[key]] = node(t, u32(o + 4))
-        return out
+    def add(self, labels):
+        """{label: text}: a label it has gets the new text"""
+        self.changed = True
+        for label, text in labels.items():
+            raw = text.encode("utf-16-le") + b"\0\0"
+            if label in self.number:
+                self.texts[self.number[label]] = raw
+                continue
+            h = 0
+            for c in label.encode():
+                h = (h * 0x492 + c) & 0xFFFFFFFF
+            self.buckets[h % len(self.buckets)].append(label)
+            self.number[label] = len(self.texts)
+            self.texts.append(raw)
 
-    t = data[root_off]
-    return arr(root_off) if t == 0xC0 else dct(root_off)
+    def __bytes__(self):
+        return self._write()[0]
+
+    def places(self):
+        """{label: (where its text's number is in the file, that number)}"""
+        return {label: (o, self.number[label]) for label, o in self._write()[1].items()}
+
+    def _write(self):
+        sections, was = dict(self.sections), struct.unpack_from("<I", self.sections[b"TXT2"], 0)[0]
+        head, body, at = bytearray(struct.pack("<I", len(self.buckets))), bytearray(), {}
+        first = 4 + 8 * len(self.buckets)
+        for b in self.buckets:
+            head += struct.pack("<II", len(b), first + len(body))
+            for label in b:
+                body += bytes([len(label.encode())]) + label.encode()
+                at[label] = first + len(body)
+                body += struct.pack("<I", self.number[label])
+        sections[b"LBL1"] = bytes(head + body)
+        starts, o = [], 4 + 4 * len(self.texts)
+        for t in self.texts:
+            starts.append(o)
+            o += len(t)
+        sections[b"TXT2"] = struct.pack(f"<{1 + len(starts)}I", len(starts), *starts) + b"".join(self.texts)
+        if b"ATR1" in sections and len(starts) > was:  # (each text's attributes: none for the new ones)
+            a = sections[b"ATR1"]
+            count, size = struct.unpack_from("<II", a, 0)
+            assert len(a) == 8 + count * size, "attributes with strings: not handled"
+            sections[b"ATR1"] = struct.pack("<II", len(starts), size) + a[8:] + bytes(size * (len(starts) - count))
+        if b"TSY1" in sections:
+            sections[b"TSY1"] += bytes(4 * (len(starts) - was))
+        out = bytearray(self.head)
+        for magic, data in sections.items():
+            if magic == b"LBL1":
+                at = {label: len(out) + 16 + o for label, o in at.items()}
+            out += magic + struct.pack("<III", len(data), 0, 0) + data
+            out += b"\xab" * (-len(out) % 16)
+        struct.pack_into("<I", out, 0x12, len(out))
+        return bytes(out), at

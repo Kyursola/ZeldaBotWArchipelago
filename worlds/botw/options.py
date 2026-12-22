@@ -1,14 +1,27 @@
 from dataclasses import dataclass
 
-from Options import Choice, DefaultOnToggle, OptionSet, PerGameCommonOptions, Range, Toggle
+from Options import (Choice, DefaultOnToggle, OptionCounter, OptionGroup, OptionSet, PerGameCommonOptions, Range,
+                     StartInventoryPool, Toggle)
+
+from .items import FILLER, TRAPS
+from .locations import SHOP_TYPES
 
 
+# ---- the goal
 class Goal(Choice):
-    """What wins: defeating Calamity Ganon, or freeing all four Divine Beasts (Ganon's fight then wins nothing more).
-    The requirements below count for either."""
+    """What wins:
+    - calamity_ganon: defeating Calamity Ganon. The sanctum stays sealed until the requirements below are met.
+    - divine_beasts: freeing all four Divine Beasts.
+    - triforce_hunt: finding enough Triforce Shards, items of the multiworld (see Triforce Shards Required).
+    - shrines: clearing enough of the 120 shrines (see Goal Shrines; 0 counts as all of them).
+    - memories: recovering the 13 memories of the Camera's photos.
+    The requirements below (champion powers, Master Sword, Divine Beasts, shrines) count for every goal."""
     display_name = "Goal"
     option_calamity_ganon = 0
     option_divine_beasts = 1
+    option_triforce_hunt = 2
+    option_shrines = 3
+    option_memories = 4
     default = 0
 
 
@@ -21,8 +34,8 @@ class GoalShrines(Range):
 
 
 class RequiredChampionPowers(Range):
-    """How many champion powers (Mipha's Grace, Daruk's Protection, Revali's Gale, Urbosa's Fury) you need from the
-    multiworld before defeating Calamity Ganon counts as your goal."""
+    """How many champion powers (Mipha's Grace, Daruk's Protection, Revali's Gale, Urbosa's Fury) the goal needs from the
+    multiworld."""
     display_name = "Required Champion Powers"
     range_start = 0
     range_end = 4
@@ -35,8 +48,25 @@ class GoalNeedsMasterSword(Toggle):
 
 
 class GoalNeedsDivineBeasts(Toggle):
-    """The goal also needs all four Divine Beasts freed. The sanctum stays sealed until the goal's requirements are met."""
+    """The goal also needs all four Divine Beasts freed."""
     display_name = "Goal Needs Divine Beasts"
+
+
+class TriforceShardsRequired(Range):
+    """Triforce Hunt: how many Triforce Shards win."""
+    display_name = "Triforce Shards Required"
+    range_start = 1
+    range_end = 100
+    default = 20
+
+
+class TriforceShardsExtra(Range):
+    """Triforce Hunt: how many more shards than required are in the multiworld, in percent (50: 30 shards for 20
+    required)."""
+    display_name = "Extra Triforce Shards"
+    range_start = 0
+    range_end = 200
+    default = 50
 
 
 class MasterSwordHearts(Range):
@@ -47,61 +77,70 @@ class MasterSwordHearts(Range):
     default = 10
 
 
-class Koroks(DefaultOnToggle):
-    """The 900 Korok Seeds are checks."""
+# ---- the checks
+class Koroks(Range):
+    """How many of the 900 Korok Seeds are checks, in percent: 100 (or true) for all, 0 (or false) for none, 25 for 225
+    of them, spread evenly over Hyrule. The other Koroks give their own seed, as in the base game."""
     display_name = "Korok Seeds"
+    range_start = 0
+    range_end = 100
+    default = 100
 
 
-class Chests(DefaultOnToggle):
-    """Overworld treasure chests are checks (about 1300)."""
+class Chests(Range):
+    """How many of the overworld's 1166 treasure chests are checks, in percent: 100 (or true) for all, 0 (or
+    false) for none. The other chests hold what they do in the base game."""
     display_name = "Overworld Chests"
+    range_start = 0
+    range_end = 100
+    default = 100
 
 
 class ShrineChests(DefaultOnToggle):
-    """Chests inside shrines are checks."""
+    """The 174 chests inside shrines are checks (12 more with Randomize Small Keys: the keys' own chests)."""
     display_name = "Shrine Chests"
 
 
 class DivineBeastChests(DefaultOnToggle):
-    """Chests inside the four Divine Beasts are checks."""
+    """The 35 chests inside the four Divine Beasts are checks."""
     display_name = "Divine Beast Chests"
 
 
 class Towers(DefaultOnToggle):
-    """Activating each Sheikah Tower is a check."""
+    """Activating each of the 15 Sheikah Towers is a check."""
     display_name = "Towers"
 
 
 class Memories(DefaultOnToggle):
-    """Each memory remembered at its place is a check."""
+    """Each of the 13 memories remembered at its place is a check."""
     display_name = "Memories"
 
 
 class Quests(DefaultOnToggle):
-    """Main quests, shrine quests and side quests are checks."""
+    """Main quests, shrine quests and side quests are checks (132)."""
     display_name = "Quests"
 
 
 class Compendium(Toggle):
-    """Each Hyrule Compendium entry photographed is a check (388; 4 more with the Champions' Ballad). In logic they
-    need the Camera, from Purah at Locked Mementos."""
+    """Each Hyrule Compendium entry photographed is a check (384; 4 more with the DLC, 4 more in Master Mode). In logic
+    they need the Camera, from Purah at Locked Mementos."""
     display_name = "Hyrule Compendium"
 
 
 class BossSanity(Toggle):
-    """Defeating each Hinox, Stalnox, Talus and Molduga of the overworld is a check (84; the Champions' Ballad's
-    Molduking and Igneo Talus Titan too)."""
+    """Defeating each Hinox, Stalnox, Talus and Molduga of the overworld is a check (84; with the DLC, the Molduking and
+    the Igneo Talus Titan too)."""
     display_name = "Boss Sanity"
 
 
 class LocationSanity(Toggle):
     """Discovering each named place on the map (its name appearing on screen the first time) is a check (303; 16 more
-    with the Champions' Ballad)."""
+    with the DLC)."""
     display_name = "Location Sanity"
 
 
 class Minigames(Toggle):
-    """Minigames (races, archery, Snowling bowling...) are checks."""
+    """The 17 minigames (races, archery, snowball bowling...) are checks."""
     display_name = "Minigames"
 
 
@@ -111,33 +150,71 @@ class Hestu(DefaultOnToggle):
     display_name = "Hestu"
 
 
+class KorokSeedsPerItem(Choice):
+    """With Hestu on, how many Korok Seeds each Korok Seed item of the multiworld gives. More of them leave more room for
+    other items: the 441 seeds take 441 items one by one, 45 by tens. When there are too few checks for the seeds, they
+    come in bigger handfuls than asked."""
+    display_name = "Korok Seeds per Item"
+    option_1 = 1
+    option_3 = 3
+    option_5 = 5
+    option_10 = 10
+    default = 1
+
+
 class DLC(Toggle):
-    """The Champions' Ballad shrines and quests are checks (needs DLC 2). In logic they need all four champion powers."""
-    display_name = "Champions' Ballad"
+    """What the Expansion Pass adds is checks too: the EX quests and their 26 chests, the Trial of the Sword, the
+    Champions' Ballad's quests and 16 shrines. In logic the Trial and the Ballad need the four Divine Beasts freed and all
+    four champion powers."""
+    display_name = "DLC"
 
 
-class RegionLock(Toggle):
-    """Hyrule opens region by region (the areas of its 15 Sheikah Towers), from the Great Plateau: each region's map
-    comes from the multiworld (14 Map items) and opens it. A locked region is hidden in thick fog, and Link is sent
-    back if he steps into it."""
-    display_name = "Region Lock"
+class MasterMode(Toggle):
+    """You play Master Mode: the 117 overworld chests that only exist there are checks too."""
+    display_name = "Master Mode"
 
 
 class ShopSanity(Toggle):
-    """Every shop slot in Hyrule is a check (about 450): the first time you buy each thing a shopkeeper sells - town
-    stores, armor shops, traveling merchants, Beedle at every stable, Kilton, the Akkala lab's Ancient Oven. You still get
-    what you bought."""
+    """Every slot of Hyrule's shops is a check (331; see Shop Types): town stores, armor shops, traveling merchants, Beedle
+    at every stable, Kilton, the Akkala lab's Ancient Oven. Each sells one item of the multiworld, once; the game shows
+    what it is and whose."""
     display_name = "Shop Sanity"
 
 
 class ShopTypes(OptionSet):
-    """With Shop Sanity on, which shops' slots are checks: "Town Shops" (the stores of the villages, Gerudo Town, Kara
-    Kara Bazaar, Tarrey Town, Korok Forest), "Beedle" (at every stable), "Traveling Merchants" (the merchants on the
-    roads and at ruins and bridges: they come and go, so their slots can be hard to find), "Kilton and Tech Labs"
-    (Kilton and the Ancient Oven at the Akkala lab). A slot that isn't a check sells its own good from the start."""
+    """With Shop Sanity on, which shops' slots are checks: "Town Shops" (134: the stores of the villages, Gerudo Town,
+    Kara Kara Bazaar, Tarrey Town, Korok Forest), "Beedle" (79, at every stable), "Traveling Merchants" (95: the merchants
+    on the roads and at ruins and bridges; they come and go, so they can be hard to find), "Kilton and Tech Labs" (23:
+    Kilton and the Ancient Oven at the Akkala lab). A slot that isn't a check sells its own good from the start."""
     display_name = "Shop Types"
-    valid_keys = {"Town Shops", "Beedle", "Traveling Merchants", "Kilton and Tech Labs"}
-    default = frozenset({"Town Shops", "Beedle", "Kilton and Tech Labs"})
+    valid_keys = frozenset(SHOP_TYPES)
+    default = frozenset(SHOP_TYPES) - {"Traveling Merchants"}
+
+
+# ---- how the world opens
+class RandomizeRunesParaglider(DefaultOnToggle):
+    """Remote Bombs, Magnesis, Stasis, Cryonis and the Paraglider are items in the multiworld. Off: each Great Plateau
+    shrine's terminal gives its rune and the old man the Paraglider, as in the base game (the rune upgrades and the
+    Sheikah Sensor stay in the multiworld)."""
+    display_name = "Randomize Runes and Paraglider"
+
+
+class EarlyParaglider(Choice):
+    """Link can't leave the Great Plateau before the Paraglider. Where it can be, when it's randomized:
+    - anywhere: wherever logic allows, however late another world gives it
+    - early: in a check someone can reach from the start
+    - early_own_world: in one of your own checks on the Great Plateau"""
+    display_name = "Early Paraglider"
+    option_anywhere = 0
+    option_early = 1
+    option_early_own_world = 2
+    default = 1
+
+
+class RandomizeSmallKeys(Toggle):
+    """The small keys of the 13 shrines with a locked door are items in the multiworld, and the chests that held them
+    are checks. Off: opening that chest gives the key, as in the base game."""
+    display_name = "Randomize Small Keys"
 
 
 class RuneLogic(Choice):
@@ -151,22 +228,32 @@ class RuneLogic(Choice):
     default = 1
 
 
-class MasterMode(Toggle):
-    """You play Master Mode: its 117 chests that only exist there (on the overworld) are checks too."""
-    display_name = "Master Mode"
+class RegionLock(Toggle):
+    """Hyrule opens region by region (the areas of its 15 Sheikah Towers), from the Great Plateau: each region's map
+    comes from the multiworld (14 Map items) and opens it. A locked region is hidden in thick fog, and Link is sent
+    back if he steps into it."""
+    display_name = "Region Lock"
 
 
-class RandomizeSmallKeys(Toggle):
-    """The small keys of the 13 shrines with a locked door are items in the multiworld, and the chests that held them
-    are checks. Off: opening that chest gives the key, as in the base game."""
-    display_name = "Randomize Small Keys"
+class StartingRegions(Range):
+    """With Region Lock on, how many regions are open from the start, besides the Great Plateau: the first next to it,
+    each other one next to one already open."""
+    display_name = "Starting Regions"
+    range_start = 1
+    range_end = 13
+    default = 1
 
 
-class RandomizeRunesParaglider(DefaultOnToggle):
-    """Remote Bombs, Magnesis, Stasis, Cryonis and the Paraglider are items in the multiworld. Off: each Great Plateau
-    shrine's terminal gives its rune and the old man the Paraglider, as in the base game (the rune upgrades and the
-    Sheikah Sensor stay in the multiworld)."""
-    display_name = "Randomize Runes and Paraglider"
+# ---- filler and traps
+class FillerWeights(OptionCounter):
+    """What the filler is made of: how often each kind comes up, compared with the others (0: never). Korok Seeds only
+    count with Hestu off (all the seeds his trades take are in the multiworld otherwise)."""
+    display_name = "Filler Weights"
+    valid_keys = tuple(FILLER)
+    min = 0
+    max = 1000
+    default = {"Arrows": 10, "Rupees": 12, "Recovery": 5, "Gems": 10, "Monster Parts": 15, "Ingredients": 20,
+               "Weapons": 14, "Bows": 4, "Shields": 4, "Korok Seeds": 6}
 
 
 class TrapPercentage(Range):
@@ -182,6 +269,15 @@ class TrapPercentage(Range):
     default = 5
 
 
+class TrapWeights(OptionCounter):
+    """Which traps: how often each comes up, compared with the others (0: never)."""
+    display_name = "Trap Weights"
+    valid_keys = tuple(TRAPS)
+    min = 0
+    max = 1000
+    default = {trap: 1 for trap in TRAPS}
+
+
 @dataclass
 class BotWOptions(PerGameCommonOptions):
     goal: Goal
@@ -189,6 +285,8 @@ class BotWOptions(PerGameCommonOptions):
     required_champion_powers: RequiredChampionPowers
     goal_needs_master_sword: GoalNeedsMasterSword
     goal_needs_divine_beasts: GoalNeedsDivineBeasts
+    triforce_shards_required: TriforceShardsRequired
+    triforce_shards_extra: TriforceShardsExtra
     master_sword_hearts: MasterSwordHearts
     koroks: Koroks
     chests: Chests
@@ -202,12 +300,48 @@ class BotWOptions(PerGameCommonOptions):
     boss_sanity: BossSanity
     location_sanity: LocationSanity
     hestu: Hestu
+    korok_seeds_per_item: KorokSeedsPerItem
     dlc: DLC
     master_mode: MasterMode
     shop_sanity: ShopSanity
     shop_types: ShopTypes
+    randomize_runes_paraglider: RandomizeRunesParaglider
+    early_paraglider: EarlyParaglider
+    randomize_small_keys: RandomizeSmallKeys
     rune_logic: RuneLogic
     region_lock: RegionLock
-    randomize_small_keys: RandomizeSmallKeys
-    randomize_runes_paraglider: RandomizeRunesParaglider
+    starting_regions: StartingRegions
+    filler_weights: FillerWeights
     trap_percentage: TrapPercentage
+    trap_weights: TrapWeights
+    start_inventory_from_pool: StartInventoryPool
+
+
+OWN_OPTIONS = tuple(BotWOptions.__annotations__)[:-1]  # (this world's own: slot data holds them, for the trackers)
+
+GROUPS = [
+    OptionGroup("Goal", [Goal, GoalShrines, RequiredChampionPowers, GoalNeedsMasterSword, GoalNeedsDivineBeasts,
+                         TriforceShardsRequired, TriforceShardsExtra]),
+    OptionGroup("Checks", [Koroks, Chests, ShrineChests, DivineBeastChests, Towers, Memories, Quests, Hestu,
+                           KorokSeedsPerItem, Minigames, Compendium, BossSanity, LocationSanity, DLC, MasterMode]),
+    OptionGroup("Shops", [ShopSanity, ShopTypes]),
+    OptionGroup("World and Logic", [RandomizeRunesParaglider, EarlyParaglider, RandomizeSmallKeys, RegionLock,
+                                    StartingRegions, RuneLogic, MasterSwordHearts]),
+    OptionGroup("Filler and Traps", [FillerWeights, TrapPercentage, TrapWeights]),
+]
+
+PRESETS = {
+    # (536 checks: shrines and Divine Beasts with their chests, towers, memories, quests, Hestu)
+    "Short": {"koroks": 0, "chests": 0, "korok_seeds_per_item": 10, "required_champion_powers": 2},
+    # (about 1,050: a quarter of Hyrule's Koroks and overworld chests too)
+    "Medium": {"koroks": 25, "chests": 25, "korok_seeds_per_item": 5},
+    # (every check there is: 3,959)
+    "Everything": {"minigames": True, "compendium": True, "boss_sanity": True, "location_sanity": True, "dlc": True,
+                   "master_mode": True, "shop_sanity": True, "shop_types": SHOP_TYPES, "randomize_small_keys": True},
+    "Region by Region": {"region_lock": True, "koroks": 50, "chests": 50, "korok_seeds_per_item": 5,
+                         "randomize_small_keys": True},
+    "Triforce Hunt": {"goal": "triforce_hunt", "required_champion_powers": 0, "koroks": 25, "chests": 50,
+                      "korok_seeds_per_item": 10},
+    "Shrine Rush": {"goal": "shrines", "goal_shrines": 40, "required_champion_powers": 0, "koroks": 0, "chests": 0,
+                    "korok_seeds_per_item": 10},
+}

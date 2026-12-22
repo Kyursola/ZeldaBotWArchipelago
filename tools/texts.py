@@ -2,12 +2,9 @@
 others. The game reads only the message file of its language (Pack/Bootup_<lang>.pack), so a text written to the English
 ones alone shows as nothing anywhere else.
 """
-import os
-import re
-
 # {English: French}. Item names stay as Archipelago has them (the client, the tracker and the YAML use those).
 FR = {
-    # the Archipelago Item (ap_item.py), the shops' (shop_items.py)
+    # the Archipelago Item (ap_item.py), the shops' (shop_sanity.py)
     "Archipelago Item": "Objet Archipelago",
     "Something found for the multiworld. Whoever it\nbelongs to - you or another player - Archipelago\nis sending it on "
     "its way.":
@@ -36,16 +33,19 @@ FR = {
     "Room for one more weapon in your pouch.": "Une place de plus pour une arme\ndans votre sacoche.",
     "Room for one more bow in your pouch.": "Une place de plus pour un arc\ndans votre sacoche.",
     "Room for one more shield in your pouch.": "Une place de plus pour un bouclier\ndans votre sacoche.",
-    "{item} (full set)": "{item} (ensemble complet)",
+    "{item} (full set)": "{item} (ensemble)",
+    "{item} ({shrine})": "{item} ({shrine})",
     "{item} rupees": "{item} rubis",
     "Straight into your wallet.": "Directement dans votre bourse.",
     "{item} +": "{item} +",
     "The sword that seals the darkness\ngrows stronger.": "La lame purificatrice gagne\nen puissance.",
     "A Divine Beast all your own. It comes\nwhen you call it from the Sheikah Slate.":
         "Votre propre créature divine. Elle vient\nquand vous l'appelez depuis la tablette\nsheikah.",
-    "Map: {item}": "Carte : {item}",
+    "Map: {item}": "Carte de la {item}",
     "This region is now open to you.": "Cette région vous est désormais ouverte.",
     "Full Recovery": "Guérison complète",
+    "Triforce Shard": "Éclat de Triforce",
+    "A piece of the Triforce. Gather enough of\nthem to win.": "Un fragment de la Triforce. Réunissez-en\nassez pour gagner.",
     # the quest log (quest_log.py)
     "Archipelago Hints": "Indices Archipelago",
     "Archipelago Goal": "Objectif Archipelago",
@@ -55,6 +55,7 @@ FR = {
     "The multiworld is complete.": "Le multimonde est terminé.",
     # the banners (give_trigger.py)
     "You got {item}!": "Vous avez obtenu : {item} !",
+    "The region of {item} is now open!": "La région de la {item} vous est ouverte !",
     "The sanctum is sealed. Return when your goal is complete.":
         "Le sanctuaire est scellé. Revenez une fois votre objectif atteint.",
     "A thunderstorm is rolling in!": "Un orage approche !",
@@ -79,12 +80,6 @@ FR = {
     "A thief went through your pouch!": "Un voleur a fouillé votre sacoche !",
     "The Blood Moon is rising...": "La lune de sang se lève...",
 }
-
-
-def langs(romfs):
-    """the languages the game files have: ["CNzh", "EUde", ...]"""
-    found = (re.fullmatch(r"Bootup_([A-Z]{2}[a-z]{2})\.pack", f) for f in os.listdir(os.path.join(romfs, "Pack")))
-    return sorted(m[1] for m in found if m)
 
 
 def tr(lang, text, **names):

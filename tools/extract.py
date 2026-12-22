@@ -1,519 +1,470 @@
-"""Builds worlds/botw/data/locations.json from your own extracted game files (romfs + aoc1).
+"""The world's data, from your own game files: worlds/botw/data/locations.json, every check there is (worlds/botw/
+locations.py says what a line holds), and regions.json, the towers' regions.
 
-    botw_ap/.venv/Scripts/python -I tools/extract.py "<Savage Wind folder>/extracted"   (oead: the shops)
+    python tools/extract.py "<Savage Wind folder>/extracted"
 
-Every location is one gamedata flag the client reads from game_data.sav: true = checked.
+A check is one of the flags the game saves: on, the thing is done. Its id comes from the flag, so a check can be renamed
+or moved here, never lost. The runes each one takes aren't in any game file: tools/runes.json (tools/runes.py). Run after
+it: tools/map_points.py (the game's own tracker), tools/poptracker.py.
 """
 import json
 import math
-import os
 import re
 import sys
-import zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
+from functools import cache
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import nin  # noqa: E402
+import areas
+import byml
+import nin
+from game import AOC, Game
+from overlay import ACTORS, Actors, Messages, crc
+from runes import known_runes
+from shops import shop_slots
+from world import DATA, items
 
-EX = sys.argv[1]
-ROMFS, AOC = os.path.join(EX, "romfs"), os.path.join(EX, "aoc1")
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "worlds", "botw", "data", "locations.json")
-
-
-def rd(*p):
-    with open(os.path.join(*p), "rb") as f:
-        return f.read()
-
-
-# flag name -> hash (validates every flag we emit really exists)
-gd = nin.sarc(nin.sarc(rd(ROMFS, "Pack", "Bootup.pack"))["GameData/gamedata.ssarc"])
-FLAGS = {}
-for blob in gd.values():
-    for kind, entries in nin.byml(blob).items():
-        for e in entries:
-            FLAGS[e["DataName"]] = (kind, e["HashValue"] & 0xFFFFFFFF)
-
-msg = nin.sarc(nin.sarc(rd(ROMFS, "Pack", "Bootup_USen.pack"))["Message/Msg_USen.product.ssarc"])
-LOC_NAMES = nin.msbt(msg["StaticMsg/LocationMarker.msbt"])
-DUNGEON_NAMES = nin.msbt(msg["StaticMsg/Dungeon.msbt"])
-
-title = nin.sarc(rd(ROMFS, "Pack", "TitleBG.pack"))
-field = nin.byml(rd(AOC, "Map", "MainField", "Static.smubin"))
-
-# named places for "nearest landmark" names
-places = []
-for m in field["LocationMarker"] + field["LocationPointer"]:
-    name = LOC_NAMES.get(m.get("MessageID", ""))
-    if name and not m["MessageID"].startswith("Dungeon"):
-        t = m["Translate"]
-        places.append((t["X"], t["Z"], name))
-
-
-def near(x, z):
-    return min(places, key=lambda p: (p[0] - x) ** 2 + (p[1] - z) ** 2)[2]
-
-
-locs = []
-seen = set()
-height = {}  # flag -> y, where a location has one (the plateau test)
-
-
-_drop_cache = {}
-
-
-def vanilla(params):
-    """what a chest held, as worlds/botw/items.py's give actions (the client gives it when that kind of check is off):
-    rupees into the wallet, an arrow bundle as its arrows, else the actor; None: nothing to give back (its small key,
-    the Hestu's maracas and Travel Medallion chests: items of their own)"""
-    a = (params or {}).get("DropActor")
-    if not a or a in ("KeySmall", "Obj_Maracas", "Obj_WarpDLC"):
-        return None
-    if a not in _drop_cache:
-        import oead
-        p = os.path.join(ROMFS, "Actor", "Pack", f"{a}.sbactorpack")
-        out = [f"{a} 1"]
-        if os.path.exists(p):
-            for f in oead.Sarc(oead.yaz0.decompress(rd(p))).get_files():
-                if f.name.endswith(".bgparamlist"):
-                    t = oead.aamp.ParameterIO.to_text(oead.aamp.ParameterIO.from_binary(bytes(f.data)))
-                    rupees = re.search(r"RupeeValue: (\d+)", t)
-                    arrows = re.search(r"ArrowNum: (\d+)", t)
-                    group = re.search(r"SameGroupActorName: !str64 (\w+)", t)
-                    if rupees:
-                        out = [f"!add CurrentRupee {rupees.group(1)}"]
-                    elif arrows and group:
-                        out = [f"{group.group(1)} {arrows.group(1)}"]
-        _drop_cache[a] = out
-    return _drop_cache[a]
-
-
-def add(name, cat, flag, x=None, z=None, dlc=False, **extra):
-    if flag not in FLAGS or flag in seen:
-        return
-    seen.add(flag)
-    locs.append(dict(name=name, category=cat, flag=flag, hash=FLAGS[flag][1], dlc=dlc,
-                     pos=[round(x), round(z)] if x is not None else None, **extra))
-
-
-def numbered(items):
-    """items: (base, cat, flag, x, z, extra) -> names 'base #n' sorted west->east so they stay stable."""
-    groups = defaultdict(list)
-    for it in items:
-        groups[it[0]].append(it)
-    for base, g in groups.items():
-        g.sort(key=lambda it: (it[3], it[4]))
-        for n, (b, cat, flag, x, z, extra) in enumerate(g, 1):
-            add(f"{b} #{n}" if len(g) > 1 else b, cat, flag, x, z, **extra)
-
-
-# --- shrines (base 000-119, Champions' Ballad 120-135) ---
-dungeon_pos = {m["MessageID"]: m["Translate"] for m in field["LocationMarker"] if m.get("MessageID", "").startswith("Dungeon")}
-for n in range(136):
-    d = f"Dungeon{n:03d}"
-    nm = LOC_NAMES.get(d) or DUNGEON_NAMES.get(d)
-    if not nm:
-        continue
-    t = dungeon_pos.get(d, {"X": None, "Z": None})
-    add(nm, "Shrine", f"Clear_{d}", t["X"], t["Z"], dlc=n >= 120, dungeon=d)
-
-# --- towers ---
-for m in field["LocationMarker"]:
-    mid = re.fullmatch(r"Tower(\d\d)", m.get("MessageID", ""))
-    if mid:
-        add(f"{LOC_NAMES[m['MessageID']]} Activated", "Tower", f"MapTower_{mid.group(1)}", m["Translate"]["X"], m["Translate"]["Z"])
-
-# --- koroks ---
-height.update({k["Flag"]: k["Translate"]["Y"] for k in field["KorokLocation"]})
-numbered([(f"Korok Seed - {near(k['Translate']['X'], k['Translate']['Z'])}", "Korok", k["Flag"],
-           k["Translate"]["X"], k["Translate"]["Z"], {}) for k in field["KorokLocation"]])
-
-# --- overworld chests (MainField map units; DLC versions of a unit win). Not: three nobody can open - Hateno Village's
-# in front of the inn (Purple Rupee) and Rassla Lake's (Royal Shield) fall through the ground when they appear, Aris
-# Beach's in the sea (Opal) is stuck in it, Magnesis can't lift it ---
-UNREACHABLE = {"MainField_TBox_Field_Stone_753815850", "MainField_TBox_Field_Iron_2279135900",
-               "MainField_TBox_Field_Iron_2675135236"}
-chests = []
-for tile in sorted(os.listdir(os.path.join(ROMFS, "Map", "MainField"))):
-    if not re.fullmatch(r"[A-J]-\d", tile):
-        continue
-    for kind in ("Static", "Dynamic"):
-        aoc = os.path.join(AOC, "Map", "MainField", tile, f"{tile}_{kind}.smubin")
-        if os.path.exists(aoc):
-            blob = rd(aoc)
-        elif kind == "Static":
-            blob = title[f"Map/MainField/{tile}/{tile}_Static.smubin"]
-        else:
-            blob = rd(ROMFS, "Map", "MainField", tile, f"{tile}_Dynamic.smubin")
-        for o in nin.byml(blob).get("Objs", []):
-            u = o["UnitConfigName"]
-            if u.startswith("TBox_") and f"MainField_{u}_{o['HashId']}" not in UNREACHABLE:
-                x, y, z = o["Translate"]
-                p = o.get("!Parameters") or {}
-                height[f"MainField_{u}_{o['HashId']}"] = y
-                # (only in Master Mode; only during the One-Hit Obliterator's trial, a Champions' Ballad quest)
-                extra = {"master_mode": True} if p.get("IsHardModeActor") else {"dlc": True} if p.get("IsIchigekiActor") else {}
-                if vanilla(p):
-                    extra["vanilla"] = vanilla(p)
-                chests.append((f"Chest - {near(x, z)}", "Chest", f"MainField_{u}_{o['HashId']}", x, z, extra))
-numbered(chests)
-
-# --- shrine chests (CDungeon map inside each DungeonNNN.pack) ---
-shrine_name = {l["dungeon"]: l["name"] for l in locs if l["category"] == "Shrine"}
-for d, nm in shrine_name.items():
-    p = os.path.join(ROMFS, "Pack", f"{d}.pack")
-    dlc = not os.path.exists(p)
-    if dlc:
-        p = os.path.join(AOC, "Pack", f"{d}.pack")
-    if not os.path.exists(p):
-        continue
-    pack = nin.sarc(rd(p))
-    items = []
-    for k, v in pack.items():
-        if k.endswith(".smubin") and "/CDungeon/" in k:
-            for o in nin.byml(v).get("Objs", []):
-                if o["UnitConfigName"].startswith("TBox_"):
-                    x, _, z = o["Translate"]
-                    hard = {"master_mode": True} if (o.get("!Parameters") or {}).get("IsHardModeActor") else {}
-                    if vanilla(o.get("!Parameters")):
-                        hard["vanilla"] = vanilla(o.get("!Parameters"))
-                    if (o.get("!Parameters") or {}).get("DropActor") == "KeySmall":  # (the key to its one locked door)
-                        door = next(q for q in nin.byml(v)["Objs"] if q["UnitConfigName"] == "ShutterKey")
-                        hard["small_key"] = {"key": f"{d}_SmallKey00", "door": f"CDungeon_ShutterKey_{door['HashId']}"}
-                    items.append((f"{nm} Chest", "Shrine Chest", f"CDungeon_{o['UnitConfigName']}_{o['HashId']}", x, z,
-                                  {"dlc": dlc, **hard}))
-    numbered(items)
-
-# --- the Great Plateau shrines' terminals (each gave its rune; now the rune is an item and the terminal a check: its own
-# flag goes on when Link uses it) ---
-for d, nm in shrine_name.items():
-    p = os.path.join(ROMFS, "Pack", f"{d}.pack")
-    if not os.path.exists(p):
-        continue
-    for k, v in nin.sarc(rd(p)).items():
-        if k.endswith(".smubin") and "/CDungeon/" in k:
-            for o in nin.byml(v).get("Objs", []):
-                if o["UnitConfigName"] == "DgnObj_DownloadTerminal_A_01":  # (where the shrine is on the map)
-                    add(f"{nm} Terminal", "Rune Terminal", f"CDungeon_DgnObj_DownloadTerminal_A_01_{o['HashId']}",
-                        dungeon_pos[d]["X"], dungeon_pos[d]["Z"], dungeon=d)
-
-# --- Purah's rune upgrades at the Hateno Ancient Tech Lab (Remote Bomb+, Stasis+, Sheikah Sensor+): now items, so
-# buying one is a check - how many were bought, a counter the game keeps (the client reads "flag >= min") ---
-lab = next(p for p in places if p[2] == "Hateno Ancient Tech Lab")
-for n in (1, 2, 3):
-    key = f"Hateno_SheikPad_Lv2_Total>={n}"
-    locs.append(dict(name=f"Hateno Ancient Tech Lab - Rune Upgrade {n}", category="Rune Upgrade",
-                     flag="Hateno_SheikPad_Lv2_Total", min=n, hash=zlib.crc32(key.encode()), dlc=False,
-                     pos=[round(lab[0]), round(lab[1])]))
-
-# --- divine beasts and Hyrule Castle (their own map packs) ---
+BALLAD = {"dlc": True, "ballad": True}  # what the Champions' Ballad opens, once the four Divine Beasts are freed
 BEASTS = {"RemainsWater": "Vah Ruta", "RemainsWind": "Vah Medoh", "RemainsFire": "Vah Rudania",
           "RemainsElectric": "Vah Naboris"}
-for key, nm in BEASTS.items():
-    add(f"{nm} Cleared", "Divine Beast", f"Clear_{key}")
-    # (its Heart Container is no check: tools/strip_rewards.py makes it an Archipelago Item, which sets no flag)
-    pack = nin.sarc(rd(ROMFS, "Pack", f"{key}.pack"))
-    items = []
-    for k, v in pack.items():
-        if k.endswith(".smubin"):
-            for o in nin.byml(v).get("Objs", []):
-                if o["UnitConfigName"].startswith("TBox_"):
-                    x, _, z = o["Translate"]
-                    hard = {"master_mode": True} if (o.get("!Parameters") or {}).get("IsHardModeActor") else {}
-                    if vanilla(o.get("!Parameters")):
-                        hard["vanilla"] = vanilla(o.get("!Parameters"))
-                    items.append((f"{nm} Chest", "Divine Beast Chest", f"MainFieldDungeon_{o['UnitConfigName']}_{o['HashId']}", x, z, hard))
-    numbered(items)
+PLATEAU = items.REGION_NAMES.index("Great Plateau")
 
-# --- memories (pulling the Master Sword is the quest The Hero's Sword: its own flag also goes on when the sword is
-# received from the multiworld) ---
-# A memory is done when its scene has played. Its album photo's flag isn't that: Purah puts the first twelve in the album
-# at once (Demo032_0), and 008 is on from a new game's start. The photo's flag still gives the check its id (the client
-# reads "flag >= min"). Photo 012 is set by nothing in the game files and has no scene: no check.
-for n in [*range(12), 13]:
-    locs.append(dict(name=f"Captured Memory {n + 1}", category="Memory", flag=f"IsPlayed_Demo{126 + min(n, 12)}_0",
-                     min=1, hash=zlib.crc32(f"IsGet_MemoryPhoto_{n:03d}".encode()), dlc=False, pos=None, photo=n))
+# overworld chests nobody can open: Hateno Village's in front of the inn (Purple Rupee) and Rassla Lake's (Royal Shield)
+# fall through the ground as they appear, Aris Beach's in the sea (Opal) is stuck in it, Magnesis can't lift it
+UNREACHABLE = {"MainField_TBox_Field_Stone_753815850", "MainField_TBox_Field_Iron_2279135900",
+               "MainField_TBox_Field_Iron_2675135236"}
+# chests that hold an item of every seed: nothing to give back when they aren't checks
+OWN_ITEMS = {"KeySmall", "Obj_Maracas", "Obj_WarpDLC"}
+CRACK = 4.0  # (metres from a cracked wall: the check is behind it, not just near one)
+GERUDO_TOWN = 90.0  # (metres from its map marker: inside the walls, where only the Gerudo Set gets Link in)
 
-# --- quests: the flag of the last step = done ---
-qname = {}
-for k, v in msg.items():
-    if k.startswith("QuestMsg/QL_"):
-        for lab, txt in nin.msbt(v).items():
-            if lab.endswith("_Name"):
-                qname[lab[3:-5]] = txt
-SKIP_QUESTS = {"GanonQuest", "bf2_collabo"}  # the goal itself; an event that can't be started any more
-DLC_QUESTS = {"BalladOfHeroes", "BalladOfHeroGerudo", "BalladOfHeroGoron", "BalladOfHeroZora", "BalladOfHeroRito",
-              "CarryingBlueFireEXMini", "TutorialDungeon",
-              "100enemy", "MiniGame100enemy"}  # (the Trial of the Sword's: the Master Trials)
-# (minigames have no quest-log name: what the game calls the place, or who runs it)
-MINIGAME_NAMES = {"MiniGame_ParasailArchery": "Flight Range", "MiniGame_HillTower_BirdMan": "Bird-Man Research Study",
-                  "MiniGame_Bowling": "Snowball Bowling", "MiniGame_HorsebackArchery": "Mounted Archery Camp",
-                  "MiniGame_SmashGolf": "Tabantha Bridge Golf", "ShieldofKolog_mini": "Damia's Korok Challenge",
-                  "SunazarashiRace_mini": "Sand-Seal Rally", "GoronCamp_mini": "Gut Check Rock",
-                  "MiniGame_TimeLimitHunting": "Dantz's Hunting Challenge", "MiniGame_ShieldSurfing": "Shield Surfing",
-                  "MiniGame_KitakkareBF": "Aya's Challenge", "MiniGame_HorseRace": "Highland Stable Horse Race",
-                  "Gerudo_CarryIce_mini": "Ice Delivery", "MiniGame_ParasailRide": "Mimo's Paraglider Course",
-                  "MiniGame_GambleTreasureBox": "Treasure Chest Gamble", "MiniGame_Crosscountry": "Footrace",
-                  "MiniGame100enemy": "Trial of the Sword - All Trials"}
-quests = nin.byml(title["Quest/QuestProduct.sbquestpack"])
-aocq = os.path.join(AOC, "Pack", "AocMainField.pack")
-for q in quests:
-    n = q["Name"]
-    if n in SKIP_QUESTS:
-        continue
-    cat = {"Main": "Main Quest", "Sub": "Shrine Quest", "Mini": "Side Quest"}[q["Type"]]
-    if n.startswith("MiniGame") or n.endswith("_mini"):
-        cat = "Minigame"
-    add(qname.get(n) or MINIGAME_NAMES.get(n, n), cat, q["Steps"][-1]["NextFlag"],
-        dlc=n in DLC_QUESTS or n.startswith("EX_"), orderer=q.get("Orderer", ""), quest=n)
-
-# --- the Trial of the Sword (DLC): each of its three trials ---
-for n, part in (("Junior", "Beginning"), ("Middle", "Middle"), ("Senior", "Final")):
-    add(f"Trial of the Sword - {part} Trials", "Side Quest", f"100enemy_Clear_{n}", dlc=True)
-
-# --- Hestu's trades: each pouch upgrade's own flag, and what it costs in Korok Seeds (his event flow
-# Npc_OldKorok: 1 2 3 5 8 12 17 25 35 45 55 / 1 2 3 5 8 12 17 25 / 1 2 3 4 5 10x5 15x5 20). korok_seeds: enough to
-# reach it whatever else was bought first - its own and the earlier levels', and the other two kinds in full ---
+NOT_QUESTS = {"GanonQuest", "bf2_collabo"}  # the goal itself; an event that can't be started any more
+# minigames have no name in the quest log: what the game calls the place, or who runs it
+MINIGAMES = {"MiniGame_ParasailArchery": "Flight Range", "MiniGame_HillTower_BirdMan": "Bird-Man Research Study",
+             "MiniGame_Bowling": "Snowball Bowling", "MiniGame_HorsebackArchery": "Mounted Archery Camp",
+             "MiniGame_SmashGolf": "Tabantha Bridge Golf", "ShieldofKolog_mini": "Damia's Korok Challenge",
+             "SunazarashiRace_mini": "Sand-Seal Rally", "GoronCamp_mini": "Gut Check Rock",
+             "MiniGame_TimeLimitHunting": "Dantz's Hunting Challenge", "MiniGame_ShieldSurfing": "Shield Surfing",
+             "MiniGame_KitakkareBF": "Aya's Challenge", "MiniGame_HorseRace": "Highland Stable Horse Race",
+             "Gerudo_CarryIce_mini": "Ice Delivery", "MiniGame_ParasailRide": "Mimo's Paraglider Course",
+             "MiniGame_GambleTreasureBox": "Treasure Chest Gamble", "MiniGame_Crosscountry": "Footrace",
+             "MiniGame100enemy": "Trial of the Sword - All Trials"}
+LESSON = "TutorialDungeon"  # the four moves a shrine teaches: a quest that nobody gives and no log names
+ON_PLATEAU = {"FirstTower_Finish", "FindDungeon_Finish"}  # (the quests done there)
+EVERYWHERE = {"Captured Memories", "Captured Memory 14",  # (every memory first)
+              "A Gift from the Monks", "EX The Champions' Ballad"}
+# the album's photos -> about where each is remembered (the RememberTag nearest). None for 012: it has no scene
+MEMORIES = {0: (-254, -98), 1: (-681, 1224), 2: (-3501, -421), 3: (-3193, 2536), 4: (1417, -1538), 5: (-1091, -1302),
+            6: (-1612, 688), 7: (173, 1935), 8: (-364, -996), 9: (3744, -2656), 10: (3143, 1148), 11: (701, 434),
+            13: (1984, 1913)}
+# Hestu's trades: what each costs in Korok Seeds (his event flow, Npc_OldKorok)
 HESTU = {"Weapon": [1, 2, 3, 5, 8, 12, 17, 25, 35, 45, 55], "Bow": [1, 2, 3, 5, 8, 12, 17, 25],
          "Shield": [1, 2, 3, 4, 5, 10, 10, 10, 10, 10, 15, 15, 15, 15, 15, 20]}
-for kind, costs in HESTU.items():
-    others = sum(sum(c) for k, c in HESTU.items() if k != kind)
-    for n in range(len(costs)):
-        add(f"Hestu - {kind} Slot {n + 1}", "Hestu", f"Npc_OldKorok_{kind}{n + 1:02d}",
-            korok_seeds=sum(costs[:n + 1]) + others)
-add("Hestu's Gift", "Hestu", "Npc_OldKorok_FullComp", korok_seeds=sum(sum(c) for c in HESTU.values()))
-
-# --- Hyrule Compendium: each entry's photo (IsRegisteredPictureBook_<actor> goes on when it's registered). Not: Calamity
-# Ganon and Dark Beast Ganon (the goal's fight) ---
-ACTOR_NAMES = {}
-for k, v in msg.items():
-    if k.startswith("ActorType/") and k.endswith(".msbt"):
-        for lab, txt in nin.msbt(v).items():
-            if lab.endswith("_Name"):
-                ACTOR_NAMES.setdefault(lab[:-5], txt)
-NO_PHOTO = {"Enemy_Ganon", "Enemy_GanonBeast"}
-# (the Champions' Ballad's: Molduking and the Igneo Talus Titan come with its EX quests; golden monsters only in Master
-# Mode)
+NO_PHOTO = {"Enemy_Ganon", "Enemy_GanonBeast"}  # (the goal's fight)
+# (the Champions' Ballad's: Molduking and the Igneo Talus Titan come with its EX quests)
 DLC_ACTORS = {"Enemy_Golem_Fire_R", "Enemy_SandwormR", "Priest_Boss_Normal", "Weapon_Sword_502"}
-for f in sorted(FLAGS):
-    a = f[24:]
-    if f.startswith("IsRegisteredPictureBook_") and a not in NO_PHOTO and ACTOR_NAMES.get(a):
-        add(f"Compendium - {ACTOR_NAMES[a]}", "Compendium", f, dlc=a in DLC_ACTORS, actor=a,
-            **({"master_mode": True} if a.endswith("_Gold") else {}))
-
-# --- boss sanity: every Hinox, Stalnox, Talus and Molduga of the overworld, each its own (MainField_IsDefeat_<unit>_
-# <HashId> goes on when it falls) ---
-from shops import field_units  # noqa: E402
-BOSS_KIND = {"Giant": "Hinox", "Golem": "Talus", "Sandworm": "Molduga"}
-bosses = []
-for _, _, _, raw in field_units(EX):
-    for o in nin.byml(raw).get("Objs", []):
-        flag = f"MainField_IsDefeat_{o['UnitConfigName']}_{o['HashId']}"
-        kind = next((v for k, v in BOSS_KIND.items() if o["UnitConfigName"].startswith(f"Enemy_{k}")), None)
-        if kind and flag in FLAGS:
-            x, y, z = o["Translate"]
-            height[flag] = y
-            nm = ACTOR_NAMES.get(re.sub(r"_AllDay$|_R$", "", o["UnitConfigName"]), kind)
-            bosses.append((f"Boss - {nm} - {near(x, z)}", "Boss", flag, x, z,
-                           {"dlc": o["UnitConfigName"] in DLC_ACTORS}))
-numbered(bosses)
-
-# --- location sanity: every named place found (Location_<marker> counts the visits: on at the first). Its map marker
-# is where it is ---
-places_found = []
-for m in field["LocationMarker"] + field["LocationPointer"]:
-    sf, mid = m.get("SaveFlag", ""), m.get("MessageID", "")
-    nm = LOC_NAMES.get(mid) or DUNGEON_NAMES.get(mid)
-    if sf.startswith("Location_") and nm:
-        dlc = bool(re.fullmatch(r"Dungeon1[2-3]\d", mid))  # (the Champions' Ballad's shrines)
-        places_found.append((f"Discover {nm}", "Location", sf, m["Translate"]["X"], m["Translate"]["Z"], {"dlc": dlc}))
-numbered(places_found)  # (the four Great Fairy Fountains: #1-#4, west to east)
-# (a boss or place in Death Mountain's burning areas: the Flamebreaker Set; worlds/botw/needs.py reads "needs")
-from climate import Climate  # noqa: E402
-climate = Climate(ROMFS)
-for l in locs:
-    if l["category"] in ("Boss", "Location") and l["pos"] and climate.burning(*l["pos"]):
-        l["needs"] = ["Flamebreaker Set"]
-
-# --- the Great Plateau: Link can't leave it without the paraglider. Its edge: the areas at the foot of its cliffs that
-# send him back, which the game deletes once he has it (LinkTags with SaveFlag IsGet_PlayerStole2, Delete links); their
-# centres, in order around the ring, outline it. A location inside is "plateau"; a shrine chest goes with its shrine ---
-edge = []
-for tile in ("D-6", "D-7", "E-6", "E-7"):
-    m = nin.byml(rd(AOC, "Map", "MainField", tile, f"{tile}_Static.smubin"))
-    by = {o["HashId"]: o for o in m["Objs"]}
-    for o in m["Objs"]:
-        if (o.get("!Parameters") or {}).get("SaveFlag") == "IsGet_PlayerStole2":
-            for l in o.get("LinksToObj", []):
-                a = by.get(l["DestUnitHashId"])
-                if l["DefinitionName"] == "Delete" and a and a["UnitConfigName"] == "Area":
-                    edge.append((a["Translate"][0], a["Translate"][2], a["Translate"][1]))
-cx, cz = sum(e[0] for e in edge) / len(edge), sum(e[1] for e in edge) / len(edge)
-edge.sort(key=lambda p: math.atan2(p[1] - cz, p[0] - cx))
-
-
-def on_plateau(x, z, y=None):
-    """inside the ring, and (where its height is known) well above the cliff foot nearest to it: a spot below the
-    cliffs is never counted as up there (the other way round only asks for the paraglider sooner)"""
-    inside = False
-    for (x1, z1, _), (x2, z2, _) in zip(edge, edge[1:] + edge[:1]):
-        if (z1 > z) != (z2 > z) and x < x1 + (z - z1) * (x2 - x1) / (z2 - z1):
-            inside = not inside
-    foot = min(edge, key=lambda e: (e[0] - x) ** 2 + (e[1] - z) ** 2)[2]
-    return inside and (y is None or y > foot + 25)
-
-
-shrine_pos = {l["name"]: l["pos"] for l in locs if l["category"] == "Shrine" and l["pos"]}
-for l in locs:
-    pos = shrine_pos.get(l["name"].split(" Chest")[0]) if l["category"] == "Shrine Chest" else l["pos"]
-    l["plateau"] = bool(pos and on_plateau(*pos, height.get(l["flag"]))) or         l["flag"] in ("FirstTower_Finish", "FindDungeon_Finish")
-
-# --- shop sanity: every shop slot (tools/shops.py; its flag is added by tools/shop_sanity.py, so it isn't in the game's
-# own data: no check against FLAGS) ---
-from shops import shop_slots  # noqa: E402
-NPC_NAMES, ITEM_NAMES = {}, {}
-for k, v in msg.items():
-    if k.startswith("ActorType/") and k.endswith(".msbt"):
-        for lab, txt in nin.msbt(v).items():
-            if lab.endswith("_Name"):
-                (NPC_NAMES if k.endswith(("Npc.msbt", "NPC.msbt")) else ITEM_NAMES).setdefault(lab[:-5], txt)
-
-
-def item_alias(a):
-    """a shop's ware placed in the world (no name of its own) -> the item it is: Item_Plant_G -> Item_PlantGet_G..."""
-    m = re.fullmatch(r"Obj_(\w+?)Arrow_A_01", a) or re.fullmatch(r"Obj_Arrow(Normal)_A_01", a)
-    if m:
-        return {"Normal": "NormalArrow", "Bomb": "BombArrow_A"}.get(m.group(1), m.group(1) + "Arrow")
-    for pat, rep in ((r"Item_(Plant|Mushroom)_(\w+)", r"Item_\1Get_\2"), (r"Animal_(Insect|Fish)_(\w+)", r"Item_\1Get_\2"),
-                     (r"Item_Enemy_Put_(\d+)", r"Item_Enemy_\1"), (r"Obj_Head_(\d+)", r"Armor_\1_Head")):
-        if re.fullmatch(pat, a):
-            return re.sub(pat, rep, a)
-    return None
-
-
-# (shop sanity's kinds, worlds/botw/options.py ShopTypes: a settlement's shops; the rest are merchants on the roads and
-# at ruins and bridges, who come and go)
+BOSSES = {"Enemy_Giant": "Hinox", "Enemy_Golem": "Talus", "Enemy_Sandworm": "Molduga"}
+# shop sanity's kinds (worlds/botw/options.py ShopTypes): a settlement's shops; the rest are merchants on the roads, at
+# ruins and bridges, who come and go
 TOWNS = {"Kakariko Village", "Hateno Village", "Goron City", "Gerudo Town", "Kara Kara Bazaar", "Rito Village",
          "Zora's Domain", "Lurelin Village", "Tarrey Town", "Korok Forest"}
-for s in shop_slots(EX):
-    base = re.sub(r"_(\d|DLC2nd)$", "", s["npc"])  # (a second copy of a merchant, as Rhondson's in Tarrey Town)
-    who = ("Beedle" if s["npc"].startswith("Npc_TripMaster") else "Ancient Oven" if s["npc"].startswith("TwnObj_AncientOven")
-           else NPC_NAMES.get(s["npc"]) or NPC_NAMES.get(base) or s["npc"])
-    where = near(*s["pos"]) if s["pos"] else "traveling"
-    what = ITEM_NAMES.get(s["item"]) or NPC_NAMES.get(s["item"]) or s["item"]
-    if what == s["item"] and ITEM_NAMES.get(item_alias(s["item"])):
-        # (Isha's second set of the same jewels: kept apart from the first)
-        what = ITEM_NAMES[item_alias(s["item"])] + (" #2" if s["item"].startswith("Obj_Head_") else "")
-    kind = ("Beedle" if who == "Beedle" else
-            "Kilton and Tech Labs" if who in ("Kilton", "Ancient Oven", "Purah", "Robbie") else
-            "Town Shops" if where in TOWNS else "Traveling Merchants")
-    locs.append(dict(name=f"Shop - {who} ({where}) - {what}", category="Shop", flag=s["flag"], shop_type=kind,
-                     hash=zlib.crc32(s["flag"].encode()), dlc=False, plateau=False,
-                     pos=[round(s["pos"][0]), round(s["pos"][1])] if s["pos"] else None))
-
-# --- region lock: each location's region (tools/regions.py; -1: no one place, it needs them all). Placed things by
-# where they are (a shrine's chests and terminal: the shrine's), a quest by where whoever gives it stands, the Divine
-# Beasts by where they rest, Hestu and the Trial of the Sword in the Korok Forest ---
-from regions import NAMES as REGION_NAMES, PLATEAU, Grid  # noqa: E402
-grid = Grid(EX)
-who_pos, who_all = {}, defaultdict(list)
-from shops import field_units  # noqa: E402
-for _, _, _, raw in field_units(EX):
-    for o in nin.byml(raw).get("Objs", []):
-        who_pos.setdefault(o["UnitConfigName"], (o["Translate"][0], o["Translate"][2]))
-        who_all[o["UnitConfigName"]].append((o["Translate"][0], o["Translate"][2]))
-BEAST_REGION = {"Vah Ruta": 11, "Vah Medoh": 1, "Vah Rudania": 9, "Vah Naboris": 3}
-for l in locs:
-    pos = shrine_pos.get(l["name"].split(" Chest")[0]) if l["category"] == "Shrine Chest" else l["pos"]
-    beast = next((b for b in BEAST_REGION if b in l["name"]), None)
-    if beast and l["category"] in ("Divine Beast", "Divine Beast Chest", "Main Quest"):
-        l["region"] = BEAST_REGION[beast]
-    elif l["category"] == "Hestu" or l["flag"].startswith("100enemy_"):
-        l["region"] = REGION_NAMES.index("Woodland")
-    elif pos:
-        l["region"] = grid.region(*pos)
-    elif l.get("orderer") in who_pos:
-        l["region"] = grid.region(*who_pos[l["orderer"]])
-    else:
-        l["region"] = -1
-    l.pop("orderer", None)
-
-# --- where the tracker pins what has no place of its own (spot; spot_at: the pin's name). Only the map: pos and region
-# stay the logic's. A quest where whoever gives it stands (one of them: its place on the map, else who is in its first
-# steps), a memory where it is remembered (RememberTag; MemoryPhotoSaveDistrictName gives the photos' order), a
-# Divine Beast and its chests (inside: their own coordinates) where the beast waits, Hestu and the Trial at the forest ---
-marker = {}
-for m in field["LocationMarker"] + field["LocationPointer"]:
-    if m.get("MessageID"):
-        marker.setdefault(m["MessageID"], (m["Translate"]["X"], m["Translate"]["Z"]))
-beast_at = {m["MessageID"]: (m["Translate"]["X"], m["Translate"]["Z"]) for m in field["LocationMarker"]
-            if m.get("WarpDestMapName", "").startswith("MainFieldDungeon/Remains")}
-quest_by = {q["Name"]: q for q in quests}
-SPOT_WHO = {"Seek Out Impa": "Npc_Kakariko001"}  # (given on the plateau, done at Impa's)
-# album photo -> about where (the RememberTag nearest is the spot)
-MEMORY_AT = {0: (-254, -98), 1: (-681, 1224), 2: (-3501, -421), 3: (-3193, 2536), 4: (1417, -1538), 5: (-1091, -1302),
-             6: (-1612, 688), 7: (173, 1935), 8: (-364, -996), 9: (3744, -2656), 10: (3143, 1148), 11: (701, 434),
-             13: (1984, 1913)}
-forest = marker["Cokiri"]
+SHOPKEEPERS = {"Npc_TripMaster": "Beedle", "TwnObj_AncientOven": "Ancient Oven"}  # (by how their actor's name starts)
+PINNED = {"Memory", "Hestu", "Main Quest", "Shrine Quest", "Side Quest", "Minigame"}  # (shown at the place they are near)
 
 
-def nearest(pts, x, z):
-    return min(pts, key=lambda p: (p[0] - x) ** 2 + (p[1] - z) ** 2)
+def check(name, category, flag, pos=None, **more):
+    return {"name": name.strip(), "category": category, "flag": flag, "pos": pos, **more}
 
 
-def quest_spot(l, q):
-    if l["name"] in SPOT_WHO:
-        return who_all[SPOT_WHO[l["name"]]][0]
-    o = q.get("Orderer", "")
-    if len(who_all.get(o, ())) == 1:
-        return who_all[o][0]
-    if q.get("Location") in marker:
-        return marker[q["Location"]]
-    for s in q["Steps"][:2]:
-        for a in s.get("Actors") or []:
-            if who_all.get(a["Name"]):
-                return who_all[a["Name"]][0]
-    return who_all[o][0] if who_all.get(o) else None
+def numbered(rows):
+    """[(where, check)]: checks of one name told apart, "... #1" the westernmost"""
+    same = defaultdict(list)
+    for where, c in rows:
+        same[c["name"]].append((where, c))
+    for name, group in same.items():
+        for n, (_, c) in enumerate(sorted(group, key=lambda g: g[0]), 1):
+            yield {**c, "name": f"{name} #{n}"} if len(group) > 1 else c
 
 
-for l in locs:
-    spot, at = None, None
-    beast = next((k for k, b in BEASTS.items() if l["name"].startswith(b)), None)
-    if l["category"] in ("Divine Beast", "Divine Beast Chest") and beast:
-        spot, at = beast_at[beast], BEASTS[beast]
-    elif l["pos"]:
-        pass
-    elif l["category"] == "Memory":
-        n = l.pop("photo")
-        spot = nearest(who_all["RememberTag"], *MEMORY_AT[n])
-        assert (spot[0] - MEMORY_AT[n][0]) ** 2 + (spot[1] - MEMORY_AT[n][1]) ** 2 < 30 ** 2, l["name"]
-    elif l["category"] == "Hestu":
-        spot = nearest(who_all["Npc_OldKorok"], *forest)
-    elif l["flag"].startswith("100enemy_"):
-        spot = who_all["TwnObj_Village_Korok_DekuTree_A_01"][0]
-    elif l.get("quest") in quest_by:
-        spot = quest_spot(l, quest_by[l["quest"]])
-    if spot:
-        l["spot"], l["spot_at"] = [round(spot[0]), round(spot[1])], at or near(*spot)
-    l.pop("quest", None)
-adj = grid.adjacency()
-with open(os.path.join(os.path.dirname(OUT), "regions.json"), "w", encoding="utf8") as f:
-    json.dump({"names": REGION_NAMES, "plateau": PLATEAU, "adjacent": [sorted(adj[i]) for i in range(len(REGION_NAMES))]},
-              f, indent=1)
+def nearest(points, x, z):
+    return min(points, key=lambda p: (p[0] - x) ** 2 + (p[1] - z) ** 2)
 
-# names must be unique for AP
-dupes = defaultdict(int)
-for l in locs:
-    dupes[l["name"]] += 1
-for l in locs:
-    if dupes[l["name"]] > 1:
-        l["name"] = f"{l['name']} ({l['flag']})"
 
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
-with open(OUT, "w", encoding="utf8") as f:
-    json.dump(locs, f, indent=0, ensure_ascii=False)
-cnt = defaultdict(int)
-for l in locs:
-    cnt[(l["category"], l["dlc"])] += 1
-for k in sorted(cnt):
-    print(f"{k[0]:20} dlc={k[1]!s:5} {cnt[k]}")
-print("total", len(locs), "->", os.path.normpath(OUT))
+def params(o):
+    return o.get("!Parameters") or {}
+
+
+def flat(o):
+    """where a map's object is, seen from above"""
+    return o["Translate"][0], o["Translate"][2]
+
+
+class Hyrule(Game):
+    """the game's files, and what the parts below look up in them"""
+    def __init__(self, ex):
+        super().__init__(ex)
+        files = areas.boot(self)
+        self.flags = {e["DataName"] for data in nin.sarc(files["GameData/gamedata.ssarc"]).values()
+                      for entries in byml.read(data).values() for e in entries}
+        self.regions, self.climate = areas.regions(files), areas.Climate(files)
+        self.msg = Messages("USen", self.read("Pack/Bootup_USen.pack"))
+        self.actors = Actors(self.read(ACTORS))
+        self.quests = [q for q in byml.read(self.title["Quest/QuestProduct.sbquestpack"]) if q["Name"] not in NOT_QUESTS]
+        self.field = byml.read(self.read(AOC + "Map/MainField/Static.smubin"))
+        self.markers = [m for m in self.field["LocationMarker"] + self.field["LocationPointer"] if m.get("MessageID")]
+        self.at = {}  # a place, by its label: (x, z)
+        for m in self.markers:
+            self.at.setdefault(m["MessageID"], (m["Translate"]["X"], m["Translate"]["Z"]))
+        self.named = [(m["Translate"]["X"], m["Translate"]["Z"], self.place(m["MessageID"])) for m in self.markers
+                      if not m["MessageID"].startswith("Dungeon") and self.place(m["MessageID"])]
+        self.who = defaultdict(list)  # where each kind of object of the overworld is
+        for u in self.units:
+            for o in u.objs:
+                self.who[o["UnitConfigName"]].append(flat(o))
+        self.edge = self._plateau_edge()
+
+    def place(self, label):
+        """the game's name for a place, or None"""
+        files = (self.msg[f"StaticMsg/{name}"] for name in ("LocationMarker", "Dungeon"))
+        return next((msbt[label] for msbt in files if label in msbt), None)
+
+    def named_at(self, name):
+        return next((x, z) for x, z, n in self.named if n == name)
+
+    def near(self, x, z):
+        """the named place nearest to there"""
+        return nearest(self.named, x, z)[2]
+
+    def held(self, chest):
+        """{"vanilla": what a chest holds in the game, as worlds/botw/items.py's actions}: what Link gets when that kind of
+        chest isn't a check"""
+        name = params(chest).get("DropActor")
+        if not name or name in OWN_ITEMS:
+            return {}
+        line = self.actors[name] if name in self.actors else {}
+        if line.get("rupeeRupeeValue"):
+            return {"vanilla": [f"!add CurrentRupee {line['rupeeRupeeValue']}"]}
+        if line.get("arrowArrowNum") and line.get("systemSameGroupActorName"):  # (a bundle: its arrows)
+            return {"vanilla": [f"{line['systemSameGroupActorName']} {line['arrowArrowNum']}"]}
+        return {"vanilla": [f"{name} 1"]}
+
+    def inside(self, pack):
+        """[(a map of that pack, its objects)]"""
+        return [(rel, byml.read(data).get("Objs", [])) for rel, data in nin.sarc(self.read(pack)).items()
+                if rel.endswith(".smubin")]
+
+    @cache
+    def in_base(self, tile):
+        """the objects a map unit has without the add-on content"""
+        rels = [f"Map/MainField/{tile}/{tile}_{kind}.smubin" for kind in ("Static", "Dynamic")]
+        return {o["HashId"] for rel in rels
+                for o in byml.read(self.title[rel] if rel in self.title else self.read(rel)).get("Objs", [])}
+
+    def _plateau_edge(self):
+        """The Great Plateau's outline: the areas at the foot of its cliffs that send Link back, which the game deletes once
+        he has the paraglider (their centres, in order around it)"""
+        out = []
+        for u in self.units:
+            by = {o["HashId"]: o for o in u.objs} if u.tile in ("D-6", "D-7", "E-6", "E-7") and u.kind == "Static" else {}
+            for o in by.values():
+                for l in o.get("LinksToObj", []) if params(o).get("SaveFlag") == "IsGet_PlayerStole2" else ():
+                    area = by.get(l["DestUnitHashId"], {})
+                    if l["DefinitionName"] == "Delete" and area.get("UnitConfigName") == "Area":
+                        out.append((*flat(area), area["Translate"][1]))
+        x, z = (sum(p[k] for p in out) / len(out) for k in (0, 1))
+        return sorted(out, key=lambda p: math.atan2(p[1] - z, p[0] - x))
+
+    def on_plateau(self, x, z, y=None):
+        """inside that outline and (where its height is known) well above the foot of the cliff nearest to it: a spot below
+        them never counts as up there (the other way round only asks for the paraglider too soon)"""
+        within = False
+        for (x1, z1, _), (x2, z2, _) in zip(self.edge, self.edge[1:] + self.edge[:1]):
+            if (z1 > z) != (z2 > z) and x < x1 + (z - z1) * (x2 - x1) / (z2 - z1):
+                within = not within
+        return within and (y is None or y > nearest(self.edge, x, z)[2] + 25)
+
+
+# ---- the checks, kind by kind
+def shrines(h):
+    """(120-135: the Champions' Ballad's)"""
+    for n in range(136):
+        d = f"Dungeon{n:03d}"
+        if h.place(d):
+            yield check(h.place(d), "Shrine", f"Clear_{d}", h.at[d], dungeon=d, plateau=h.on_plateau(*h.at[d]),
+                        **BALLAD if n >= 120 else {})
+
+
+def towers(h):
+    for m in h.markers:
+        tower = re.fullmatch(r"Tower(\d\d)", m["MessageID"])
+        if tower:
+            pos = h.at[m["MessageID"]]
+            yield check(f"{h.place(m['MessageID'])} Activated", "Tower", f"MapTower_{tower[1]}", pos,
+                        plateau=h.on_plateau(*pos))
+
+
+def behind_cracks(h):
+    """whether a place is behind a wall that a bomb opens"""
+    cracks = [o["Translate"] for u in h.units for o in u.objs if o["UnitConfigName"] == "WallCrack"]
+    return lambda place: min(math.dist(place, c) for c in cracks) <= CRACK
+
+
+def koroks(h, cracked):
+    rows = []
+    for k in h.field["KorokLocation"]:
+        x, y, z = (k["Translate"][a] for a in "XYZ")
+        rows.append(((x, z), check(f"Korok Seed - {h.near(x, z)}", "Korok", k["Flag"], (x, z),
+                                   plateau=h.on_plateau(x, z, y), needs=["bomb"] if cracked((x, y, z)) else [])))
+    return numbered(rows)
+
+
+def chests(h, cracked):
+    """The overworld's. What only the add-on content's version of a map unit has is DLC: the EX armor, the ancient horse
+    gear, the Travel Medallion"""
+    rows = []
+    for u in h.units:
+        for o in u.objs:
+            flag, p, (x, y, z) = f"MainField_{o['UnitConfigName']}_{o['HashId']}", params(o), o["Translate"]
+            if not o["UnitConfigName"].startswith("TBox_") or flag in UNREACHABLE:
+                continue
+            # (only in Master Mode; only during the One-Hit Obliterator's trial, a quest of the Champions' Ballad)
+            kind = {"master_mode": True} if p.get("IsHardModeActor") else BALLAD if p.get("IsIchigekiActor") else \
+                {"dlc": True} if o["HashId"] not in h.in_base(u.tile) else {}
+            needs = ["bomb"] * cracked((x, y, z)) + ["magnesis"] * bool(p.get("IsInGround"))  # (buried: it pulls it out)
+            rows.append(((x, z), check(f"Chest - {h.near(x, z)}", "Chest", flag, (x, z), plateau=h.on_plateau(x, z, y),
+                                       needs=needs, **kind, **h.held(o))))
+    return numbered(rows)
+
+
+def inside_shrine(h, shrine):
+    """(its chests, its terminal if it gave a rune, whether it is the one that teaches)"""
+    pack = f"Pack/{shrine['dungeon']}.pack"
+    here = {k: shrine[k] for k in ("pos", "plateau")}
+    rows, terminals, teaches = [], [], False
+    for rel, objs in h.inside(pack if h.has(pack) else AOC + pack):
+        for o in objs if "/CDungeon/" in rel else ():
+            unit, flag = o["UnitConfigName"], f"CDungeon_{o['UnitConfigName']}_{o['HashId']}"
+            if unit.startswith("TBox_"):
+                more = {"master_mode": params(o).get("IsHardModeActor")}
+                if params(o).get("DropActor") == "KeySmall":  # (the key of the shrine's one locked door)
+                    door, = [q["HashId"] for q in objs if q["UnitConfigName"] == "ShutterKey"]
+                    more["small_key"] = {"key": f"{shrine['dungeon']}_SmallKey00", "door": f"CDungeon_ShutterKey_{door}"}
+                rows.append((flat(o), check(f"{shrine['name']} Chest", "Shrine Chest", flag, **here, **more, **h.held(o),
+                                            **BALLAD if "ballad" in shrine else {})))
+            elif unit == "DgnObj_DownloadTerminal_A_01":
+                terminals.append(check(f"{shrine['name']} Terminal", "Rune Terminal", flag, **here,
+                                       dungeon=shrine["dungeon"]))
+            teaches |= unit == "Npc_" + LESSON
+    return [*numbered(rows)], terminals, teaches
+
+
+def rune_upgrades(h):
+    """Purah's: how many were bought, a number the game keeps"""
+    for n in (1, 2, 3):
+        yield check(f"Hateno Ancient Tech Lab - Rune Upgrade {n}", "Rune Upgrade", "Hateno_SheikPad_Lv2_Total",
+                    h.named_at("Hateno Ancient Tech Lab"), min=n, id=f"Hateno_SheikPad_Lv2_Total>={n}")
+
+
+def beasts(h):
+    """the Divine Beasts and their chests, where each one waits (its Heart Container is no check: that sets no flag)"""
+    # (two markers each: this one, and where it sits once freed)
+    waits = {m.get("WarpDestMapName"): (m["Translate"]["X"], m["Translate"]["Z"]) for m in h.field["LocationMarker"]}
+    for key, beast in BEASTS.items():
+        here = {"pos": waits[f"MainFieldDungeon/{key}"], "spot": beast}
+        yield check(f"{beast} Cleared", "Divine Beast", f"Clear_{key}", **here)
+        objs = [o for _, objs in h.inside(f"Pack/{key}.pack") for o in objs if o["UnitConfigName"].startswith("TBox_")]
+        yield from numbered([(flat(o), check(
+            f"{beast} Chest", "Divine Beast Chest", f"MainFieldDungeon_{o['UnitConfigName']}_{o['HashId']}", **here,
+            master_mode=params(o).get("IsHardModeActor"), **h.held(o))) for o in objs])
+
+
+def memories(h):
+    """A memory is done when its scene has played. Its photo's flag isn't that (Purah puts the first twelve in the album at
+    once, and 008 is there from the start) but it still gives the check its id"""
+    for n, about in MEMORIES.items():
+        pos = nearest(h.who["RememberTag"], *about)
+        assert math.dist(pos, about) < 30, n
+        yield check(f"Captured Memory {n + 1}", "Memory", f"IsPlayed_Demo{126 + min(n, 12)}_0", pos, min=1,
+                    id=f"IsGet_MemoryPhoto_{n:03d}")
+
+
+def marked(q):
+    """the places a quest's steps show on the map, in order"""
+    spots = [a.get("Location") or a for s in q["Steps"] for k in ("IndicatorActors", "IndicatorLocations")
+             for a in s.get(k) or []]
+    return [(p["X"], p["Z"]) for p in spots]
+
+
+def quest_place(h, q):
+    """where whoever gives a quest stands, if there's one of them; else its place on the map, who is in its first steps,
+    the first place it sends Link to"""
+    giver = h.who.get(q.get("Orderer"), [])
+    if len(giver) == 1:
+        return giver[0]
+    if q.get("Location") in h.at:
+        return h.at[q["Location"]]
+    first = [h.who[a["Name"]][0] for s in q["Steps"][:2] for a in s.get("Actors") or [] if h.who.get(a["Name"])]
+    return [*first, *giver, *marked(q)][0]
+
+
+def quests(h, teacher):
+    """the quests and the minigames: the flag of the last step, done"""
+    titles = {label[3:-5]: text for name in h.msg.files if name.startswith("QuestMsg/QL_")
+              for label, text in h.msg[name.removesuffix(".msbt")].items() if label.endswith("_Name")}
+    titles[LESSON] = h.place(teacher["dungeon"] + "_sub")
+    names = {n: (titles.get(n) or MINIGAMES.get(n, n)).strip() for n in (q["Name"] for q in h.quests)}
+    done = {q["Steps"][-1]["NextFlag"]: names[q["Name"]] for q in h.quests}
+    places = {"Seek Out Impa": h.who["Npc_Kakariko001"][0],  # (given on the plateau, done at Impa's)
+              "A Gift from the Monks": h.named_at("Forgotten Temple")}  # (no one gives it: the last shrine does)
+    for q in h.quests:
+        n, name, flag = q["Name"], names[q["Name"]], q["Steps"][-1]["NextFlag"]
+        kind = "Minigame" if n.startswith("MiniGame") or n.endswith("_mini") else \
+            {"Main": "Main Quest", "Sub": "Shrine Quest", "Mini": "Side Quest"}[q["Type"]]
+        if n == LESSON:
+            yield check(name, kind, flag, teacher["pos"], spot=teacher["name"])
+            continue
+        pos = places.get(name) or quest_place(h, q)
+        more = {} if name in places else {"spot": h.place(q.get("Location"))}  # (the place its line in the log gives)
+        if n.startswith("BalladOf"):
+            more |= BALLAD
+        elif q.get("AocVersion"):  # (the Trial of the Sword, the EX rumors and treasures)
+            more["dlc"] = True
+        if name not in EVERYWHERE:  # (region lock: where else it sends Link)
+            more["also"] = sorted({h.regions.at(*p) for p in marked(q)} - {h.regions.at(*pos), PLATEAU})
+        yield check(name, kind, flag, pos, plateau=flag in ON_PLATEAU, after=done.get(q.get("QuestDependencyFlag")),
+                    **more)
+
+
+def sword_trials(h):
+    """the Trial of the Sword (DLC), each of its three parts, where the sword was"""
+    for n, part in (("Junior", "Beginning"), ("Middle", "Middle"), ("Senior", "Final")):
+        yield check(f"Trial of the Sword - {part} Trials", "Side Quest", f"100enemy_Clear_{n}",
+                    h.who["TwnObj_Village_Korok_DekuTree_A_01"][0], dlc=True)
+
+
+def hestu(h):
+    """Hestu's trades. korok_seeds: enough for it whatever was bought first - it and those before it, and all of the other
+    two kinds"""
+    pos, every = nearest(h.who["Npc_OldKorok"], *h.at["Cokiri"]), sum(map(sum, HESTU.values()))
+    for kind, costs in HESTU.items():
+        for n in range(len(costs)):
+            yield check(f"Hestu - {kind} Slot {n + 1}", "Hestu", f"Npc_OldKorok_{kind}{n + 1:02d}", pos,
+                        korok_seeds=every - sum(costs[n + 1:]))
+    yield check("Hestu's Gift", "Hestu", "Npc_OldKorok_FullComp", pos, korok_seeds=every)
+
+
+def compendium(h):
+    """each entry's photo, wherever it's taken (golden monsters: only in Master Mode)"""
+    for flag in sorted(h.flags):
+        actor = flag.removeprefix("IsRegisteredPictureBook_")
+        if actor != flag and actor not in NO_PHOTO and h.msg.actor(actor):
+            yield check(f"Compendium - {h.msg.actor(actor)}", "Compendium", flag, actor=actor,
+                        master_mode=actor.endswith("_Gold"), **BALLAD if actor in DLC_ACTORS else {})
+
+
+def bosses(h):
+    """every Hinox, Stalnox, Talus and Molduga of the overworld, each its own"""
+    rows = []
+    for u in h.units:
+        for o in u.objs:
+            unit, (x, y, z) = o["UnitConfigName"], o["Translate"]
+            flag = f"MainField_IsDefeat_{unit}_{o['HashId']}"
+            kind = next((v for k, v in BOSSES.items() if unit.startswith(k)), None)
+            if kind and flag in h.flags:
+                name = h.msg.actor(re.sub(r"_AllDay$|_R$", "", unit)) or kind
+                rows.append(((x, z), check(f"Boss - {name} - {h.near(x, z)}", "Boss", flag, (x, z),
+                                           plateau=h.on_plateau(x, z, y), **BALLAD if unit in DLC_ACTORS else {})))
+    return numbered(rows)
+
+
+def places(h):
+    """every named place found (the flag counts the visits)"""
+    rows = []
+    for m in h.markers:
+        pos, name = (m["Translate"]["X"], m["Translate"]["Z"]), h.place(m["MessageID"])
+        if m.get("SaveFlag", "").startswith("Location_") and name:
+            rows.append((pos, check(f"Discover {name}", "Location", m["SaveFlag"], pos, plateau=h.on_plateau(*pos),
+                                    **BALLAD if re.fullmatch(r"Dungeon1[23]\d", m["MessageID"]) else {})))
+    return numbered(rows)
+
+
+def shops(h):
+    """every slot of every shop (tools/shops.py); its flag is one tools/shop_sanity.py adds to the game's"""
+    def called(ware):
+        """(a ware laid out in the world may have no name of its own: the item it is. Isha has two sets of the same jewels)"""
+        same = h.actors[ware].get("systemSameGroupActorName") if ware in h.actors else None
+        same = same or re.sub(r"^Animal_(Insect|Fish)_", r"Item_\1Get_", ware)
+        second = " #2" if ware.startswith("Obj_Head_") else ""
+        return h.msg.actor(ware) or h.msg.actor(same) and h.msg.actor(same) + second or ware
+
+    for s in shop_slots(h):
+        npc, pos = s["npc"], s["pos"]
+        who = next((v for k, v in SHOPKEEPERS.items() if npc.startswith(k)), None) or h.msg.actor(npc) or \
+            h.msg.actor(re.sub(r"_(\d|DLC2nd)$", "", npc)) or npc  # (a merchant's second self, as Rhondson's in Tarrey Town)
+        where = h.near(*pos) if pos else "traveling"
+        kind = "Beedle" if who == "Beedle" else "Kilton and Tech Labs" if who in ("Kilton", "Ancient Oven") else \
+            "Town Shops" if where in TOWNS else "Traveling Merchants"
+        yield check(f"Shop - {who} ({where}) - {called(s['item'])}", "Shop", s["flag"], pos, shop_type=kind,
+                    unsold=s["unsold"])
+
+
+def every_check(h):
+    cracked, known = behind_cracks(h), [*shrines(h)]
+    rooms = [inside_shrine(h, s) for s in known]
+    teacher, = [s for s, (_, _, teaches) in zip(known, rooms) if teaches]
+    for kind in (known, towers(h), koroks(h, cracked), chests(h, cracked), *(found for found, _, _ in rooms),
+                 *(terminals for _, terminals, _ in rooms), rune_upgrades(h), beasts(h), memories(h), quests(h, teacher),
+                 sword_trials(h), hestu(h), compendium(h), bosses(h), places(h), shops(h)):
+        yield from kind
+
+
+# ---- what they all have
+def line(h, c, runes, shrine):
+    """a check as the file has it (shrine: the line of the one it is in, whose needs it shares)"""
+    pos, every, one = c["pos"], *runes(c["flag"], c.get("needs", ()))
+    if pos and h.climate.burning(*pos):
+        every.add("Flamebreaker Set")
+    if c["category"] in ("Chest", "Shop") and pos and math.dist(pos, h.at["Gerudo"]) < GERUDO_TOWN:
+        every.add("Gerudo Set")
+    if c["category"] == "Shrine Chest":
+        every.update(shrine.get("needs", ()))
+        one.update(shrine.get("any", ()))
+    if pos and c["category"] in PINNED and not c.get("spot"):
+        c["spot"] = h.near(*pos)
+    out = {"name": c["name"], "category": c["category"], "flag": c["flag"], "hash": crc(c.get("id", c["flag"])),
+           "dlc": c.get("dlc", False), "plateau": c.get("plateau", False), "pos": pos and [round(v) for v in pos],
+           "region": h.regions.at(*pos) if pos and c["name"] not in EVERYWHERE else -1}
+    more = {**c, "needs": sorted(every), "any": sorted(one - every), "id": None}
+    return out | {k: v for k, v in more.items() if k not in out and v}
+
+
+def main(ex):
+    h, runes = Hyrule(ex), known_runes()
+    lines, shrine, seen = [], {}, set()
+    for c in every_check(h):
+        which = c["flag"], c.get("min")
+        if which in seen or c["category"] != "Shop" and c["flag"] not in h.flags:
+            continue  # (an object the game keeps no flag for)
+        seen.add(which)
+        lines.append(line(h, c, runes, shrine.get(c["name"].split(" Chest")[0])))
+        if c["category"] == "Shrine":
+            shrine[c["name"]] = lines[-1]
+    names = Counter(l["name"] for l in lines)
+    for l in lines:  # (Archipelago wants them all different)
+        if names[l["name"]] > 1:
+            l["name"] += f" ({l['flag']})"
+    names = {l["name"] for l in lines}
+    assert len(names) == len({l["hash"] for l in lines}) == len(lines)
+    assert all(l.get("after", l["name"]) in names for l in lines)
+    (DATA / "locations.json").write_text("[\n" + ",\n".join(json.dumps(l, ensure_ascii=False) for l in lines) + "\n]\n",
+                                         encoding="utf8", newline="\n")
+    borders = h.regions.borders()
+    (DATA / "regions.json").write_text(json.dumps(
+        {"names": items.REGION_NAMES, "plateau": PLATEAU, "adjacent": [sorted(borders[r]) for r in sorted(borders)]}) + "\n",
+        encoding="utf8", newline="\n")
+    for (kind, dlc), n in sorted(Counter((l["category"], l["dlc"]) for l in lines).items()):
+        print(f"{kind:20}{'DLC' if dlc else '':4}{n:5}")
+    print(len(lines), "checks ->", DATA)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

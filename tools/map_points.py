@@ -1,102 +1,83 @@
-"""The in-game map tracker's places and logic (Savage Wind runtime/ui/ap_client.mm map_draw), from worlds/botw:
-- runtime/ui/ap_map_points.inc: every location with a place on the map, as {flag hash (= its id - LOC_BASE), x, z,
-  kind, region, needs, seeds, rune, freed}: what it needs in logic, as tools/poptracker.py's rule() has it
-- runtime/ui/ap_map_logic.inc: the items those needs name (their ids), the region graph, the Divine Beasts' checks
+"""What the game's own tracker (Savage Wind runtime/ui/ap_map.mm, ap_logic.mm) knows of the world: every check, where it
+is and what it needs in logic, from worlds/botw's data and rules (logic.py's need()), as runtime/ui/ap_world.inc.
 Run after locations.json, regions.json or the world's logic changes.
 Usage: python tools/map_points.py <SavageWindRecomp folder>"""
-import json
 import pathlib
 import sys
 
-HERE = pathlib.Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(HERE / "tools"), str(HERE / "launcher")]
-import poptracker  # noqa: E402  (its rule(): the world's logic as data)
+from world import items, locations, logic
 
-# kind: the marker's icon in ap_client.mm (tools/map_icons.py ART, same order)
+# kind: a check's icon on the map (tools/map_icons.py ART, same order), by its category
 KINDS = ["Shrine", "Korok", "Chest", "Shop", "Quest", "Tower", "Other"]
-KIND_OF = {"Shrine": "Shrine", "Shrine Chest": "Shrine", "Shrine Quest": "Quest", "Rune Terminal": "Shrine",
-           "Korok": "Korok", "Chest": "Chest", "Divine Beast Chest": "Chest", "Shop": "Shop", "Hestu": "Shop",
-           "Side Quest": "Quest", "Main Quest": "Quest", "Memory": "Quest", "Divine Beast": "Quest",
-           "Tower": "Tower", "Minigame": "Other", "Rune Upgrade": "Other"}
-# a rule's yes/no needs, as bits (ap_client.mm NEED_*)
-NEED_BITS = ["glider", "trial", "powers", "pull", "maracas", "camera", "sensor2"]
-# the items a check's own needs name (tools/poptracker.py codes; ap_client.mm LG_ITEMS, same order): masks of these
-ITEM_CODES = ["remote_bomb", "magnesis", "stasis", "cryonis", "flamebreaker", "gerudo_set", "zora_armor"]
-ITEM_NAMES = ["Progressive Remote Bomb", "Magnesis", "Progressive Stasis", "Cryonis", "Flamebreaker Set", "Gerudo Set",
-              "Zora Armor", "Thunder Helm", "Progressive Master Sword"]
-ITEM_CODES += ["thunder_helm", "master_sword"]
-SMALL_KEY_BIT = len(ITEM_NAMES)  # (then the small keys, worlds/botw/items.py SMALL_KEYS order: ap_client.mm LG_KEYS_BIT)
+KIND_OF = {"Shrine": "Shrine", "Shrine Chest": "Shrine", "Rune Terminal": "Shrine", "Korok": "Korok", "Chest": "Chest",
+           "Divine Beast Chest": "Chest", "Shop": "Shop", "Hestu": "Shop", "Shrine Quest": "Quest", "Side Quest": "Quest",
+           "Main Quest": "Quest", "Memory": "Quest", "Divine Beast": "Quest", "Tower": "Tower"}
+RUNES = len(items.RUNES)
+NOWHERE = -32768  # a check with no place of its own (a Compendium photo, a traveling merchant's)
+
+
+def needs_table():
+    """[(what need() names, C line)]: a bit each. The runes first (rune_logic strict adds them all)"""
+    ids, out = items.ITEM_IDS, []
+
+    def item(name, n=1, how="NEED_ITEM", key=None):
+        words = name.removeprefix("Progressive ") + (f" x{n}" if n > 1 else "")
+        out.append((key or name, f'{{{how}, {n}, {ids[name]}LL, "{words}"}}'))
+    for name in [*items.RUNES, items.PARAGLIDER, *items.CHAMPION_POWERS, items.MASTER_SWORD, logic.MARACAS, "Thunder Helm",
+                 "Zora Armor", "Flamebreaker Set", "Gerudo Set"]:
+        item(name)
+    item(logic.SENSOR, 2, key="sensors")
+    out.append(("hearts", f'{{NEED_HEARTS, 0, {ids["Heart Container"]}LL, "Heart Containers"}}'))
+    out.append((logic.CAMERA, f'{{NEED_CAMERA, 0, {ids[items.PARAGLIDER]}LL, "{logic.CAMERA}"}}'))
+    out += [(freed, f'{{NEED_FREED, {i}, 0, "{freed}"}}') for i, freed in enumerate(logic.ALL_FREED)]
+    for shrine in items.SMALL_KEYS:
+        item(f"Small Key ({shrine} Shrine)", how="NEED_KEY")
+    assert len(out) <= 64
+    return out
 
 
 def main(out_root):
-    locs = json.loads((HERE / "worlds/botw/data/locations.json").read_text(encoding="utf-8"))
-    regions = json.loads((HERE / "worlds/botw/data/regions.json").read_text(encoding="utf-8"))
-    poptracker.SHRINE_DUNGEON.update({l["name"]: l["dungeon"] for l in locs if l["category"] == "Shrine"})
-    shrine_pos = {l["name"]: l["pos"] for l in locs if l["category"] == "Shrine" and l.get("pos")}
-    beasts = poptracker.BEASTS
-    keys = list(poptracker.small_keys())
-
-    def where(l):  # (as tools/poptracker.py: a shrine's or Divine Beast's insides are maps of their own)
-        if l.get("spot"):
-            return l["spot"]
-        if l["category"] in ("Shrine Chest", "Rune Terminal"):
-            return shrine_pos.get(l["name"].split(" Chest")[0].replace(" Terminal", ""))
-        return l.get("pos")
-
+    table = needs_table()
+    bit = {name: 1 << i for i, (name, _) in enumerate(table)}
+    regions, names = locations.REGIONS, items.REGION_NAMES
+    categories = sorted({l["category"] for l in locations.LOCATIONS},
+                        key=lambda c: (KINDS.index(KIND_OF.get(c, "Other")), c != KINDS[KINDS.index(KIND_OF.get(c, "Other"))], c))
     rows = []
-    for l in locs:
-        if not (p := where(l)):
-            continue
-        r = poptracker.rule(l)
-        for n in r["world"]:  # (the world's needs.py: items beyond the runes and the climate, and the Camera)
-            if n == "Camera":
-                r["camera"] = True
-            elif n in ITEM_NAMES:
-                r.setdefault("items", []).append(ITEM_CODES[ITEM_NAMES.index(n)])
-        if l["name"] == "Sunshroom Sensing":  # (both Sheikah Sensor copies: worlds/botw/__init__.py)
-            r["sensor2"] = True
-        shrine = l["name"].split(" Chest")[0]
-        if shrine[:-7] in keys and "small_key" not in l and (l["category"] in ("Shrine", "Shrine Chest")):
-            r.setdefault("items", []).append(f"key{keys.index(shrine[:-7])}")
-        need = sum(1 << i for i, k in enumerate(NEED_BITS) if r.get(k))
-        freed = sum(1 << beasts.index(b) for b in r.get("freed", []))
-        mask = lambda codes: sum(1 << (SMALL_KEY_BIT + int(c[3:]) if c.startswith("key") else ITEM_CODES.index(c))
-                                 for c in set(codes))
-        rows.append(f"{{0x{l['hash']:08x}u, {p[0]}, {p[1]}, {KINDS.index(KIND_OF.get(l['category'], 'Other'))}, "
-                    f"{r['reg']}, {need}, {r.get('seeds', 0)}, {mask(r.get('items', []))}, {mask(r.get('any', []))}, "
-                    f"{freed}}},\n")
-    root = pathlib.Path(out_root) / "runtime/ui"
-    (root / "ap_map_points.inc").write_text(
-        "// generated by botw_ap tools/map_points.py from worlds/botw: {flag hash, x, z, kind, region, needs, seeds, "
-        "items all, items any, beasts freed}\n" + "".join(rows), encoding="utf-8", newline="\n")
-
-    ids = poptracker.item_ids()
-    powers = [n for n in ids if n.startswith("Progressive ") and n.split(" ", 1)[1].split("'")[0] in
-              ("Mipha", "Daruk", "Revali", "Urbosa")]
-    assert len(powers) == 4, powers
-    by_hash = {l["name"]: l["hash"] for l in locs}
-    names = regions["names"]
-    adj = ", ".join("{" + ", ".join(str(j) for j in (a + [-1] * 8)[:8]) + "}" for a in regions["adjacent"])
-    maps = ", ".join(str(ids[f"{n} Map"]) if f"{n} Map" in ids else "0" for n in names)
-    one = lambda n: f"{ids[n]}LL"
-    (root / "ap_map_logic.inc").write_text(f"""// generated by botw_ap tools/map_points.py from worlds/botw: the items its logic names, its regions
-const int64_t LG_PARAGLIDER = {one("Paraglider")}, LG_MARACAS = {one("Hestu's Maracas")}, LG_KOROK = {one("Korok Seed")},
-              LG_HEART = {one("Heart Container")}, LG_SWORD = {one("Progressive Master Sword")},
-              LG_HELM = {one("Thunder Helm")}, LG_ZORA = {one("Zora Armor")};
-const int64_t LG_RUNES[4] = {{{", ".join(one(n) for n in ["Progressive Remote Bomb", "Magnesis", "Progressive Stasis", "Cryonis"])}}};
-const int64_t LG_ITEMS[{len(ITEM_NAMES)}] = {{{", ".join(one(n) for n in ITEM_NAMES)}}};  // (the items masks' bits)
-const int LG_KEYS_BIT = {SMALL_KEY_BIT};  // (items masks: the small keys from here; only with randomize_small_keys)
-const int64_t LG_KEYS[{len(keys)}] = {{{", ".join(one(f"Small Key ({k} Shrine)") for k in keys)}}};
-const int64_t LG_SENSOR = {one("Progressive Sheikah Sensor")};
-const int64_t LG_POWERS[4] = {{{", ".join(one(n) for n in powers)}}};
-const int64_t LG_MAPS[{len(names)}] = {{{maps}}};  // (each region's map; 0: the Great Plateau's, none)
-const int LG_PLATEAU = {regions["plateau"]};
-const int8_t LG_ADJACENT[{len(names)}][8] = {{{adj}}};
-const uint32_t LG_CLEARED[4] = {{{", ".join(f"0x{by_hash[b + ' Cleared']:08x}u" for b in beasts)}}};
-const char *const LG_BEASTS[4] = {{{", ".join(f'"{b}"' for b in beasts)}}};
-const char *const LG_REGIONS[{len(names)}] = {{{", ".join(f'"{n}"' for n in names)}}};
-""", encoding="utf-8", newline="\n")
-    print(f"{len(rows)} places -> {root / 'ap_map_points.inc'}, logic -> {root / 'ap_map_logic.inc'}")
+    for l in sorted(locations.LOCATIONS, key=lambda l: l["hash"]):
+        n = logic.need(l)
+        every = sum(bit[i] for i in n.all) | (bit["sensors"] if n.sensors else 0) | (bit["hearts"] if n.hearts else 0)
+        within = {*n.regions, l["region"]} - {-1}
+        strict = logic.strict(l, n) != n
+        x, z = l["pos"] or (NOWHERE, NOWHERE)
+        rows.append(f"{{0x{l['hash']:08x}u, {x}, {z}, {categories.index(l['category'])}, {l['region']}, {int(strict)}, {n.seeds}, "
+                    f"0x{sum(1 << r for r in within):x}, 0x{every:x}ull, 0x{sum(bit[i] for i in n.any):x}ull}},\n")
+    ids = items.ITEM_IDS
+    lines = lambda xs, per=6: ",\n    ".join(", ".join(xs[i:i + per]) for i in range(0, len(xs), per))
+    text = f"""// generated by BOTWArchipelago tools/map_points.py from worlds/botw (its checks, regions and logic): don't edit.
+// Read by ap_logic.mm; the types are in ap_client.h
+const int AP_RUNES = {RUNES};  // the first so many needs: rune_logic strict asks for them all
+const ApNeed AP_NEEDS[] = {{
+    {lines([line for _, line in table], 2)}}};
+const int AP_NEED_COUNT = {len(table)};
+const int AP_PLATEAU = {locations.PLATEAU}, AP_CAMERA_REGION = {logic.CAMERA_REGION};
+const char *const AP_REGIONS[{len(names)}] = {{{lines([f'"{n}"' for n in names], 8)}}};
+const int64_t AP_REGION_MAPS[{len(names)}] = {{  // (0: the Great Plateau's, none)
+    {lines([f"{ids.get(f'{n} Map', 0)}LL" for n in names])}}};
+const uint16_t AP_REGION_NEAR[{len(names)}] = {{{", ".join(f"0x{sum(1 << j for j in near):x}" for near in regions["adjacent"])}}};
+const uint32_t AP_BEASTS_CLEARED[4] = {{{", ".join(f"0x{locations.CLEARED[b]['hash']:08x}u" for b in locations.BEASTS)}}};
+const ApCategory AP_CATEGORIES[] = {{
+    {lines([f'{{"{c}", {KINDS.index(KIND_OF.get(c, "Other"))}}}' for c in categories], 5)}}};
+const int AP_CATEGORY_COUNT = {len(categories)};
+const int64_t AP_KOROK_SEED = {ids["Korok Seed"]}LL, AP_MARACAS = {ids[logic.MARACAS]}LL;
+// {{flag hash (a check's id - 7400000000), x, z, category, region, strict, seeds, regions, all, any}}, by hash
+const ApPoint AP_POINTS[] = {{
+{"".join(rows)}}};
+const int AP_POINT_COUNT = {len(rows)};
+"""
+    root = pathlib.Path(out_root) / "runtime" / "ui"
+    (root / "ap_world.inc").write_text(text, encoding="utf8", newline="\n")
+    placed = sum(l["pos"] is not None for l in locations.LOCATIONS)
+    print(f"{len(rows)} checks ({placed} with a place), {len(table)} needs -> {root / 'ap_world.inc'}")
 
 
 if __name__ == "__main__":

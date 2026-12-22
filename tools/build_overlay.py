@@ -1,37 +1,83 @@
-"""The whole RomFS overlay for Archipelago, from your own game files: the title screen's version line and "ARCHIPELAGO"
-under the logo on the title and loading screens (logo_overlay.py, needs Pillow), the Archipelago
-Item, a saved flag for every shop slot (shop_sanity.py), the runes' item-get pictures and words (rune_items.py), every check's normal reward replaced by the Archipelago
-Item (quest rewards and the runes: quest_rewards.py), and the trigger that hands received items to Link with the game's
-item-get scene (give_trigger.py: needs oead and evfl, from botw_ap/.venv), and the quest log's Archipelago Hints and Goal
-(quest_log.py), and the map tracker's icons (map_icons.py), a look-alike of every item for the checks that hold one of
-yours (own_items.py), and which one goes where, with the real rewards of what isn't a check in the seed
-(real_rewards.py). Savage Wind loads it with the launch option
-SAVAGEWIND_ROMFS_OVERLAY=<Savage Wind folder>/ap_overlay. It holds changed game files: for your machine only.
+"""The whole RomFS overlay for Archipelago, from your own game files: every step below puts its part in one folder, which
+Savage Wind reads over the game's own files (launch option SAVAGEWIND_ROMFS_OVERLAY=ap_overlay). It holds changed game
+files: for your machine only. It is made next to the one in use, which it takes the place of once it's whole. Needs oead,
+evfl and Pillow (tools/requirements.txt).
 
-    python -I tools/build_overlay.py "<Savage Wind folder>" [<Archipelago folder>]
+    python tools/build_overlay.py "<Savage Wind folder>"
 """
 import os
 import shutil
-import subprocess
 import sys
+import time
 
-here = os.path.dirname(os.path.abspath(__file__))
-sw = sys.argv[1]
-ap = sys.argv[2] if len(sys.argv) > 2 else r"C:\ProgramData\Archipelago"
-ex, out = os.path.join(sw, "extracted"), os.path.join(sw, "ap_overlay")
-if os.path.isdir(out):
-    shutil.rmtree(out)  # (only ever our own output)
-for script, args in (("title_overlay.py", [os.path.join(ex, "romfs"), out, "0.8.4"]),
-                     ("ap_item.py", [os.path.join(ex, "romfs"), out, os.path.join(ap, "data", "icon.png")]),
-                     ("strip_rewards.py", [ex, out])):
-    subprocess.run([sys.executable, "-I", os.path.join(here, script)] + args, check=True)
-venv = os.path.join(here, "..", ".venv", "Scripts", "python.exe")
-for script, args in (("shop_sanity.py", [ex, out]), ("rune_items.py", [os.path.join(ex, "romfs"), out]),
-                     ("quest_rewards.py", [ex, out]), ("give_trigger.py", [ex, out]), ("quest_log.py", [ex, out]),
-                     ("map_icons.py", [ex, out]), ("logo_overlay.py", [os.path.join(ex, "romfs"), out]),
-                     ("own_items.py", [ex, out]),  # (after every tool that changes the actor table or the texts)
-                     ("real_rewards.py", [ex, out]),  # (after every tool that changes a map or an event, and own_items)
-                     ("korok_pictures.py", [sw])):  # (logo_overlay: it adds to Bootup.pack too; the pictures: outside it)
-    subprocess.run([venv if os.path.exists(venv) else sys.executable, "-I", os.path.join(here, script)] + args,
-                   check=True)
-print("overlay ready:", out)
+import ap_item
+import give_trigger
+import korok_pictures
+import map_icons
+import own_items
+import quest_log
+import quest_rewards
+import real_rewards
+import rune_items
+import shop_sanity
+import strip_rewards
+import title_screen
+from overlay import Overlay
+from world import version
+
+FOLDER, STAMP = "ap_overlay", ".launcher-version"  # (the version it was made by: the launcher's to read)
+STEPS = [  # (each has a main(ov); in this order: one changes what those before it made)
+    (title_screen, "the title and loading screens"),
+    (ap_item, "the Archipelago Item"),
+    (strip_rewards, "the chests, the Koroks, the shrines, the Divine Beasts"),
+    (shop_sanity, "the shops"),
+    (rune_items, "the runes"),
+    (quest_rewards, "the quests and minigames"),
+    (give_trigger, "the items' arrival, the traps"),
+    (quest_log, "the quest log"),
+    (map_icons, "the map tracker's icons"),
+    (own_items, "your own items' look-alikes"),
+]
+ROOM = 6 << 30  # (what two overlays take, and some)
+
+
+def remove(folder):
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+
+
+def main(sw, log=print):
+    out, start = os.path.join(sw, FOLDER), time.time()
+    new, old = out + ".new", out + ".old"
+    for left in (new, old):  # (of a build that was stopped)
+        remove(left)
+    if os.path.isdir(out) and shutil.disk_usage(sw).free < ROOM:
+        log("little room on this disk: the overlay in use goes first")
+        remove(out)
+    ov, count = Overlay(os.path.join(sw, "extracted"), new, log), len(STEPS) + 2
+    for k, (step, what) in enumerate(STEPS):
+        log(f"[{k + 1}/{count}] {what}")
+        step.main(ov)
+    log(f"[{count - 1}/{count}] the maps, and what each check shows")
+    ov.save()
+    real_rewards.main(ov)
+    ov.save_sizes()
+    ov.write_text(STAMP, [version()])
+    try:
+        if os.path.isdir(out):
+            os.rename(out, old)
+        os.rename(new, out)
+    except PermissionError:
+        if not os.path.isdir(out):
+            os.rename(old, out)
+        remove(new)
+        raise SystemExit("The overlay in use can't be replaced: close Savage Wind (and any window on its folder), then try "
+                         "again.")
+    remove(old)
+    log(f"[{count}/{count}] the Koroks' pictures")
+    korok_pictures.main(sw, log)
+    log(f"overlay ready in {time.time() - start:.0f} s: {out}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

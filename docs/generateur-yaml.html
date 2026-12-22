@@ -7,7 +7,7 @@
 <!--
   Builds the player YAML for the "Breath of the Wild Savage Wind" world. One file, no network: open it in a browser.
   The options and their defaults are worlds/botw/options.py's; the check counts come from worlds/botw/data/locations.json
-  (2026-12-21), filtered the way BotWWorld.active_locations() does (DLC, Master Mode, small keys, shop types).
+  (0.9.0), filtered the way BotWWorld does (DLC, Master Mode, small keys, shop types; the slots nobody can buy left out).
   When an option is added or a count changes there, change OPTIONS or GROUPS below too.
 -->
 <style>
@@ -83,6 +83,9 @@
         font: 12.5px/1.55 ui-monospace, Consolas, monospace; color: #d6e3e8; overflow: auto; max-height: calc(100vh - 230px);
         white-space: pre; }
   pre .c { color: #6f8792; }
+  .presets { align-items: center; font-size: 13px; color: var(--muted); }
+  .presets button { padding: 5px 10px; font-size: 12.5px; }
+  .weights input[type=number] { width: 68px; }
   pre .k { color: #8fd8ee; }
   pre .v { color: #f0d58c; }
   #msg { min-height: 20px; font-size: 13px; color: var(--on); margin: 6px 2px 0; }
@@ -110,13 +113,14 @@
       <label class="filebtn">Importer un YAML<input type="file" id="import" accept=".yaml,.yml,.txt"></label>
       <button id="reset">Valeurs par défaut</button>
     </div>
+    <div class="buttons presets" id="presets"><span>Préréglages :</span></div>
     <pre id="yaml" aria-label="YAML généré"></pre>
     <div id="msg" role="status"></div>
     <div class="help">
       <b>Ensuite :</b> mets le fichier dans <code>C:\ProgramData\Archipelago\Players</code> et lance
       <code>ArchipelagoGenerate.exe</code>, ou envoie-le à la personne qui génère la partie. Le générateur doit avoir
       l'apworld de ce mod (<code>botwsw.apworld</code> dans <code>custom_worlds</code>).<br><br>
-      <b>DeathLink</b> ne se règle pas ici : il s'active dans le jeu, <b>Options &gt; Archipelago</b>.
+      <b>DeathLink</b> ne se règle pas ici : il s'active dans le jeu, page <b>Archipelago</b> du menu <b>F1</b>.
     </div>
   </aside>
 </div>
@@ -127,15 +131,15 @@ const GAME = "Breath of the Wild Savage Wind";
 
 // [category, DLC only, Master Mode only, a small key's chest, shop type, how many] (worlds/botw/data/locations.json)
 const GROUPS = [
-  ["Boss",0,0,0,"",84], ["Boss",1,0,0,"",2], ["Chest",0,0,0,"",1188], ["Chest",0,1,0,"",117], ["Chest",1,0,0,"",4],
+  ["Boss",0,0,0,"",84], ["Boss",1,0,0,"",2], ["Chest",0,0,0,"",1166], ["Chest",0,1,0,"",117], ["Chest",1,0,0,"",26],
   ["Compendium",0,0,0,"",384], ["Compendium",0,1,0,"",4], ["Compendium",1,0,0,"",4], ["Divine Beast",0,0,0,"",4],
   ["Divine Beast Chest",0,0,0,"",35], ["Hestu",0,0,0,"",36], ["Korok",0,0,0,"",900], ["Location",0,0,0,"",303],
-  ["Location",1,0,0,"",16], ["Main Quest",0,0,0,"",13], ["Main Quest",1,0,0,"",6], ["Memory",0,0,0,"",13],
+  ["Location",1,0,0,"",16], ["Main Quest",0,0,0,"",14], ["Main Quest",1,0,0,"",5], ["Memory",0,0,0,"",13],
   ["Minigame",0,0,0,"",17], ["Minigame",1,0,0,"",1], ["Rune Terminal",0,0,0,"",4], ["Rune Upgrade",0,0,0,"",3],
-  ["Shop",0,0,0,"Beedle",79], ["Shop",0,0,0,"Kilton and Tech Labs",23], ["Shop",0,0,0,"Town Shops",221],
-  ["Shop",0,0,0,"Traveling Merchants",127], ["Shrine",0,0,0,"",120], ["Shrine",1,0,0,"",16],
-  ["Shrine Chest",0,0,0,"",174], ["Shrine Chest",0,0,1,"",12], ["Shrine Chest",1,0,0,"",18], ["Shrine Chest",1,0,1,"",1],
-  ["Shrine Quest",0,0,0,"",42], ["Shrine Quest",1,0,0,"",1], ["Side Quest",0,0,0,"",87], ["Side Quest",1,0,0,"",4],
+  ["Shop",0,0,0,"Beedle",79], ["Shop",0,0,0,"Kilton and Tech Labs",23], ["Shop",0,0,0,"Town Shops",134],
+  ["Shop",0,0,0,"Traveling Merchants",95], ["Shrine",0,0,0,"",120], ["Shrine",1,0,0,"",16],
+  ["Shrine Chest",0,0,0,"",174], ["Shrine Chest",0,0,1,"",12], ["Shrine Chest",1,0,0,"",18],
+  ["Shrine Chest",1,0,1,"",1], ["Shrine Quest",0,0,0,"",43], ["Side Quest",0,0,0,"",75], ["Side Quest",1,0,0,"",16],
   ["Tower",0,0,0,"",15],
 ];
 // category -> the option that turns it on (worlds/botw/__init__.py CATEGORY_OPTION); the others are always checks
@@ -151,68 +155,114 @@ const SHOP_TYPES = [
   ["Traveling Merchants", "Marchands ambulants", "sur les routes : ils vont et viennent, difficiles à retrouver"],
 ];
 
-// The options, in the order of the YAML. t: toggle, c: choice, r: range, s: shop types.
+// what the filler and the traps are made of: [name, label, default weight] (worlds/botw/options.py)
+const FILLER = [["Arrows", "Flèches", 10], ["Rupees", "Rubis", 12], ["Recovery", "Soins", 5], ["Gems", "Pierres précieuses", 10],
+  ["Monster Parts", "Butin de monstres", 15], ["Ingredients", "Ingrédients", 20], ["Weapons", "Armes", 14], ["Bows", "Arcs", 4],
+  ["Shields", "Boucliers", 4], ["Korok Seeds", "Noix korogu (sans Noïa)", 6]];
+const TRAPS = [["Thunderstorm Trap", "Orage"], ["Midnight Trap", "Minuit"], ["Blizzard Trap", "Blizzard"], ["Downpour Trap", "Déluge"],
+  ["No Warping Trap", "Téléportation interdite"], ["No Saving Trap", "Sauvegarde interdite"], ["Hunger Trap", "Repas interdits"],
+  ["Ouch Trap", "Moitié des cœurs"], ["Rupee Drain Trap", "Perte de rubis"], ["Warp Trap", "Téléporté à un relais"],
+  ["Heat Trap", "Chaleur"], ["Cold Trap", "Froid"], ["Fire Trap", "Feu"], ["Fog Trap", "Brouillard"], ["Darkness Trap", "Ténèbres"],
+  ["Thief Trap", "Voleur"], ["Blood Moon Trap", "Lune de sang"]].map(x => [...x, 1]);
+
+// ready-made sets of options (worlds/botw/options.py PRESETS): what they change from the defaults
+const PRESETS = [
+  ["Courte", {koroks: 0, chests: 0, korok_seeds_per_item: "10", required_champion_powers: 2}],
+  ["Moyenne", {koroks: 25, chests: 25, korok_seeds_per_item: "5"}],
+  ["Tout", {minigames: true, compendium: true, boss_sanity: true, location_sanity: true, dlc: true, master_mode: true,
+            shop_sanity: true, shop_types: ["Town Shops", "Beedle", "Kilton and Tech Labs", "Traveling Merchants"],
+            randomize_small_keys: true}],
+  ["Région par région", {region_lock: true, koroks: 50, chests: 50, korok_seeds_per_item: "5", randomize_small_keys: true}],
+  ["Chasse à la Triforce", {goal: "triforce_hunt", required_champion_powers: 0, koroks: 25, chests: 50, korok_seeds_per_item: "10"}],
+  ["Course aux sanctuaires", {goal: "shrines", goal_shrines: 40, required_champion_powers: 0, koroks: 0, chests: 0,
+                              korok_seeds_per_item: "10"}],
+];
+
+// The options, in the order of the YAML. t: toggle, c: choice, r: range, s: shop types, w: weights.
 // yaml: the comment written after it in the file (as in the user's own YAML)
 const SECTIONS = [
   {title: "Objectif", yaml: "OBJECTIF", options: [
     {key: "goal", t: "c", def: "calamity_ganon", label: "Objectif",
-     choices: [["calamity_ganon", "Battre Ganon"], ["divine_beasts", "Libérer les 4 Créatures divines"]],
-     desc: "Ce qui fait gagner. Avec les Créatures divines, battre Ganon ne compte plus. Les conditions ci-dessous s'ajoutent dans les deux cas.",
-     yaml: "calamity_ganon = battre Ganon | divine_beasts = libérer les 4 Créatures divines"},
+     choices: [["calamity_ganon", "Battre Ganon"], ["divine_beasts", "Libérer les 4 Créatures divines"],
+               ["triforce_hunt", "Chasse à la Triforce"], ["shrines", "Terminer des sanctuaires"],
+               ["memories", "Retrouver les 13 souvenirs"]],
+     desc: "Ce qui fait gagner. Les conditions ci-dessous s'ajoutent à l'objectif, quel qu'il soit.",
+     yaml: "calamity_ganon | divine_beasts | triforce_hunt | shrines | memories"},
     {key: "goal_shrines", t: "r", min: 0, max: 120, def: 0, label: "Sanctuaires à terminer",
-     desc: "Nombre de sanctuaires (sur 120) à terminer en plus pour l'objectif.", yaml: "Sanctuaires à terminer en plus (0 à 120)"},
+     desc: "Nombre de sanctuaires (sur 120) à terminer pour l'objectif. Avec l'objectif « Terminer des sanctuaires », 0 veut dire tous.", yaml: "Sanctuaires à terminer (0 à 120)"},
     {key: "required_champion_powers", t: "r", min: 0, max: 4, def: 4, label: "Pouvoirs des Prodiges requis",
-     desc: "Combien de pouvoirs des Prodiges (Prière de Mipha, Protection de Daruk, Rafale de Revali, Colère d'Urbosa) il faut avoir reçus avant que battre Ganon compte.",
-     yaml: "Pouvoirs des Prodiges à recevoir avant Ganon (0 à 4)"},
+     desc: "Combien de pouvoirs des Prodiges (Prière de Mipha, Protection de Daruk, Rafale de Revali, Colère d'Urbosa) il faut avoir reçus pour que l'objectif compte.",
+     yaml: "Pouvoirs des Prodiges à recevoir (0 à 4)"},
     {key: "goal_needs_master_sword", t: "t", def: false, label: "Il faut l'Épée de légende",
      desc: "L'objectif demande aussi l'objet Épée de légende.", yaml: "Il faut aussi l'épée de légende"},
     {key: "goal_needs_divine_beasts", t: "t", def: false, label: "Il faut les Créatures divines",
      desc: "L'objectif demande aussi les 4 Créatures divines libérées. Le sanctuaire du château reste scellé tant que les conditions ne sont pas remplies.",
      yaml: "Il faut aussi libérer les 4 Créatures divines"},
+    {key: "triforce_shards_required", t: "r", min: 1, max: 100, def: 20, label: "Éclats de Triforce à trouver", when: s => s.goal === "triforce_hunt",
+     desc: "Chasse à la Triforce : combien d'éclats font gagner.", yaml: "Chasse à la Triforce : éclats à trouver (1 à 100)"},
+    {key: "triforce_shards_extra", t: "r", min: 0, max: 200, def: 50, label: "Éclats en plus (%)", when: s => s.goal === "triforce_hunt",
+     desc: "Chasse à la Triforce : éclats cachés en plus de ceux demandés. 50 : 30 éclats cachés pour 20 demandés.", yaml: "Chasse à la Triforce : éclats en plus, en % (0 à 200)"},
     {key: "master_sword_hearts", t: "r", min: 10, max: 12, def: 10, label: "Cœurs avant l'Épée de légende",
      desc: "Réceptacles de cœur du multiworld que la logique attend avant le check de l'Épée de légende (le jeu demande 13 cœurs, soit 10 de plus).",
      yaml: "Réceptacles de coeur prévus avant l'épée de légende (10 à 12)"},
   ]},
   {title: "Checks (ce qui donne un objet Archipelago)", yaml: "CHECKS (ce qui donne un objet Archipelago)",
    note: "always", options: [
-    {key: "koroks", t: "t", def: true, cats: ["Korok"], label: "Noix korogu", desc: "Les 900 noix korogu.", yaml: "noix korogu"},
-    {key: "chests", t: "t", def: true, cats: ["Chest"], label: "Coffres du monde ouvert", desc: "Les coffres d'Hyrule hors sanctuaires et Créatures divines.", yaml: "coffres du monde ouvert"},
+    {key: "koroks", t: "r", min: 0, max: 100, def: 100, share: true, cats: ["Korok"], label: "Noix korogu (%)", desc: "Combien des 900 noix korogu sont des checks, réparties dans tout Hyrule. Les autres donnent leur noix, comme dans le jeu de base.", yaml: "noix korogu (en %, 0 à 100)"},
+    {key: "chests", t: "r", min: 0, max: 100, def: 100, share: true, cats: ["Chest"], label: "Coffres du monde ouvert (%)", desc: "Combien des coffres d'Hyrule (hors sanctuaires et Créatures divines) sont des checks. Les autres contiennent ce qu'ils ont dans le jeu de base.", yaml: "coffres du monde ouvert (en %, 0 à 100)"},
     {key: "shrine_chests", t: "t", def: true, cats: ["Shrine Chest"], label: "Coffres des sanctuaires", desc: "Les coffres à l'intérieur des sanctuaires.", yaml: "coffres de sanctuaires"},
     {key: "divine_beast_chests", t: "t", def: true, cats: ["Divine Beast Chest"], label: "Coffres des Créatures divines", desc: "Les coffres à l'intérieur des 4 Créatures divines.", yaml: "coffres des Créatures divines"},
     {key: "towers", t: "t", def: true, cats: ["Tower"], label: "Tours Sheikah", desc: "Activer chaque tour.", yaml: "tours"},
     {key: "memories", t: "t", def: true, cats: ["Memory"], label: "Souvenirs", desc: "Chaque souvenir retrouvé à son endroit.", yaml: "souvenirs"},
     {key: "quests", t: "t", def: true, cats: ["Main Quest", "Shrine Quest", "Side Quest"], label: "Quêtes", desc: "Quêtes principales, quêtes de sanctuaire et quêtes annexes.", yaml: "quêtes"},
     {key: "hestu", t: "t", def: true, cats: ["Hestu"], label: "Noïa", desc: "Ses 35 agrandissements et son cadeau : lui donner des noix korogu envoie un check au lieu d'ajouter un emplacement. Les emplacements d'armes, d'arcs et de boucliers viennent du multiworld dans tous les cas, et 441 noix korogu s'ajoutent aux objets à trouver.", yaml: "échanges avec Noïa (ajoute 441 noix korogu aux objets à trouver)"},
+    {key: "korok_seeds_per_item", t: "c", def: "1", label: "Noix par objet", when: s => s.hestu,
+     choices: [["1", "1"], ["3", "3"], ["5", "5"], ["10", "10"]],
+     desc: "Avec Noïa : combien de noix donne chaque objet « Noix korogu » reçu. Plus il y en a, plus il reste de place pour d'autres objets (441 objets une par une, 45 par dix).",
+     yaml: "Noix korogu par objet reçu : 1, 3, 5 ou 10"},
     {key: "minigames", t: "t", def: false, cats: ["Minigame"], label: "Mini-jeux", desc: "Courses, tir à l'arc, bowling de boules de neige...", yaml: "mini-jeux"},
-    {key: "compendium", t: "t", def: false, cats: ["Compendium"], label: "Encyclopédie", desc: "Chaque entrée de l'encyclopédie photographiée. Dans la logique, il faut l'appareil photo, donné par Pru'ha au labo de Cocorico.", yaml: "photos de l'encyclopédie"},
+    {key: "compendium", t: "t", def: false, cats: ["Compendium"], label: "Encyclopédie", desc: "Chaque entrée de l'encyclopédie photographiée. Dans la logique, il faut l'appareil photo, donné par Pru'ha au labo d'Elimith.", yaml: "photos de l'encyclopédie"},
     {key: "boss_sanity", t: "t", def: false, cats: ["Boss"], label: "Boss du monde ouvert", desc: "Vaincre chaque Hinox, Stalhinox, Lithorok et Moldarquor (et les deux boss de l'Ode aux Prodiges).", yaml: "boss du monde ouvert (Hinox, Lithorok, Moldarquor...)"},
     {key: "location_sanity", t: "t", def: false, cats: ["Location"], label: "Lieux de la carte", desc: "Découvrir chaque lieu nommé (quand son nom s'affiche la première fois).", yaml: "lieux à découvrir sur la carte"},
-    {key: "shop_sanity", t: "t", def: false, cats: ["Shop"], label: "Boutiques", desc: "La première fois que tu achètes chaque article d'un marchand, c'est un check. Tu reçois quand même ce que tu as acheté.", yaml: "Articles des boutiques (les types choisis ci-dessous)", noCount: true},
-    {key: "shop_types", t: "s", def: ["Town Shops", "Beedle", "Kilton and Tech Labs"], label: "Boutiques comptées",
+    {key: "shop_sanity", t: "t", def: false, cats: ["Shop"], label: "Boutiques", desc: "Chaque article des boutiques est un objet du multiworld, vendu une seule fois. Le jeu montre ce que c'est et pour qui, puis la boutique revend son article normal.", yaml: "Articles des boutiques (les types choisis ci-dessous)", noCount: true},
+    {key: "shop_types", t: "s", when: s => s.shop_sanity, def: ["Town Shops", "Beedle", "Kilton and Tech Labs"], label: "Boutiques comptées",
      desc: "Avec les boutiques activées : lesquelles comptent. Un article qui n'est pas un check se vend normalement.",
      yaml: "Boutiques comptées si shop_sanity est activé"},
   ]},
   {title: "Contenu", yaml: "CONTENU", options: [
-    {key: "dlc", t: "t", def: false, label: "Ode aux Prodiges (DLC 2)", desc: "Ses sanctuaires, quêtes et coffres deviennent des checks (il faut avoir le DLC 2). Dans la logique, ils demandent les 4 pouvoirs des Prodiges.", yaml: "Ode aux Prodiges : sanctuaires, quêtes et coffres en plus"},
+    {key: "dlc", t: "t", def: false, label: "DLC", desc: "Tout ce que le pass d'extension ajoute devient des checks : quêtes EX et leurs 26 coffres, Épreuves de l'épée, quêtes et 16 sanctuaires de l'Ode aux Prodiges. Dans la logique, les Épreuves et l'Ode demandent les 4 Créatures divines et les 4 pouvoirs des Prodiges.", yaml: "DLC : quêtes EX, Épreuves de l'épée, Ode aux Prodiges et leurs coffres"},
     {key: "master_mode", t: "t", def: false, label: "Mode Expert", desc: "À activer seulement si tu joues en mode Expert : ses 117 coffres en plus deviennent des checks.", yaml: "À activer seulement si tu joues en mode Expert (117 coffres en plus)"},
   ]},
   {title: "Difficulté et logique", yaml: "DIFFICULTÉ ET LOGIQUE", options: [
     {key: "randomize_runes_paraglider", t: "t", def: true, label: "Modules et paravoile mélangés",
      desc: "Bombe, Magnétisme, Stasis, Cryonis et la paravoile sont des objets du multiworld. Désactivé : chaque sanctuaire du plateau donne son module et le vieil homme la paravoile, comme dans le jeu de base.",
      yaml: "Modules et paravoile mélangés (false = donnés normalement sur le plateau)"},
+    {key: "early_paraglider", t: "c", def: "early", label: "Paravoile en début de partie", when: s => s.randomize_runes_paraglider,
+     choices: [["early", "Tôt, chez n'importe qui"], ["early_own_world", "Tôt, sur ton plateau"], ["anywhere", "N'importe où"]],
+     desc: "Sans la paravoile, Link reste sur le plateau du Prélude. Tôt : dans un check accessible dès le départ. N'importe où : elle peut arriver tard.",
+     yaml: "early = accessible dès le départ | early_own_world = sur ton plateau | anywhere = n'importe où"},
     {key: "randomize_small_keys", t: "t", def: false, label: "Petites clés mélangées",
      desc: "Les petites clés des 13 sanctuaires à porte verrouillée sont des objets du multiworld, et leurs coffres deviennent des checks.",
      yaml: "Petites clés de 13 sanctuaires mélangées"},
     {key: "region_lock", t: "t", def: false, label: "Régions verrouillées",
      desc: "Hyrule s'ouvre région par région depuis le plateau du Prélude : chacune des 15 zones des tours s'ouvre avec sa carte reçue du multiworld (14 cartes). Une région verrouillée est cachée dans le brouillard et Link est renvoyé s'il y entre.",
      yaml: "Hyrule s'ouvre région par région avec des cartes à recevoir"},
+    {key: "starting_regions", t: "r", min: 1, max: 13, def: 1, label: "Régions ouvertes au départ", when: s => s.region_lock,
+     desc: "Avec les régions verrouillées : combien sont ouvertes dès le départ, en plus du plateau.", yaml: "Régions ouvertes au départ, en plus du plateau (1 à 13)"},
     {key: "rune_logic", t: "c", def: "precise", label: "Logique des modules",
      choices: [["precise", "Précise"], ["strict", "Stricte"]],
      desc: "Précise : chaque coffre et noix korogu hors du plateau demande seulement les modules dont il a besoin. Stricte : les 4 modules pour tous, au cas où.",
      yaml: "precise = chaque check demande le strict nécessaire | strict = les 4 modules partout"},
+  ]},
+  {title: "Objets secondaires et pièges", yaml: "OBJETS SECONDAIRES ET PIÈGES", options: [
+    {key: "filler_weights", t: "w", of: FILLER, label: "Objets secondaires",
+     desc: "De quoi est fait le remplissage : plus le chiffre est grand par rapport aux autres, plus il y en a (0 = jamais, 1000 au plus).",
+     yaml: "Poids de chaque sorte d'objet secondaire (0 = jamais)"},
     {key: "trap_percentage", t: "r", min: 0, max: 50, def: 5, label: "Pièges (%)",
      desc: "Part des objets secondaires qui sont des pièges : orage, blizzard, minuit, téléportation interdite, moitié des cœurs, vol d'une arme, lune de sang...",
      yaml: "Part de pièges parmi les objets secondaires (0 à 50)"},
+    {key: "trap_weights", t: "w", of: TRAPS, label: "Sortes de pièges", when: s => s.trap_percentage > 0,
+     desc: "Quels pièges, et leur fréquence les uns par rapport aux autres (0 = jamais).", yaml: "Poids de chaque piège (0 = jamais)"},
   ]},
   {title: "Options Archipelago générales", yaml: "ARCHIPELAGO", options: [
     {key: "progression_balancing", t: "r", min: 0, max: 99, def: 50, label: "Équilibrage de la progression",
@@ -225,6 +275,7 @@ const SECTIONS = [
   ]},
 ];
 const OPTIONS = SECTIONS.flatMap(s => s.options);
+for (const o of OPTIONS) if (o.t === "w") o.def = Object.fromEntries(o.of.map(x => [x[0], x[2]]));
 const BY_KEY = Object.fromEntries(OPTIONS.map(o => [o.key, o]));
 const STORE = "botw-ap-yaml-v1";
 
@@ -232,13 +283,31 @@ let state = defaults();
 
 function defaults() {
   const s = {name: "", description: ""};
-  for (const o of OPTIONS) s[o.key] = Array.isArray(o.def) ? [...o.def] : o.def;
+  for (const o of OPTIONS) s[o.key] = structuredClone(o.def);
   return s;
+}
+
+// v as this option takes it, or undefined (Koroks and chests were yes or no before 0.9.0)
+function valid(o, v) {
+  if (o.share && typeof v === "boolean") v = v ? 100 : 0;
+  if (o.t === "t") return typeof v === "boolean" ? v : undefined;
+  if (o.t === "c") return o.choices.some(c => c[0] === v) ? v : undefined;
+  if (o.t === "r") return Number.isInteger(v) ? Math.min(o.max, Math.max(o.min, v)) : undefined;
+  if (o.t === "s") return Array.isArray(v) ? SHOP_TYPES.map(x => x[0]).filter(x => v.includes(x)) : undefined;
+  if (!v || typeof v !== "object") return undefined;
+  return Object.fromEntries(o.of.map(([k]) => [k, Number.isInteger(v[k]) ? Math.min(1000, Math.max(0, v[k])) : 0]));
+}
+
+// that many percent of n, rounded as Python does (a half: to the even number)
+function share(n, percent) {
+  const x = n * percent / 100, f = Math.floor(x);
+  return x - f === 0.5 ? f + f % 2 : Math.round(x);
 }
 
 // The locations of these categories that are checks with these options, whatever the categories' own toggles say
 function count(s, cats) {
   let n = 0;
+  const shared = {};  // (Koroks and chests: a percentage of all of them together)
   for (const [cat, dlc, mm, key, shop, k] of GROUPS) {
     if (cats && !cats.includes(cat)) continue;
     if (dlc && !s.dlc) continue;
@@ -246,8 +315,9 @@ function count(s, cats) {
     if (key && !s.randomize_small_keys) continue;
     if (cat === "Shop" && !s.shop_types.includes(shop)) continue;
     if (!cats && CATEGORY_OPTION[cat] && !s[CATEGORY_OPTION[cat]]) continue;
-    n += k;
+    if (BY_KEY[CATEGORY_OPTION[cat]]?.share) shared[cat] = (shared[cat] || 0) + k; else n += k;
   }
+  for (const [cat, k] of Object.entries(shared)) n += share(k, s[CATEGORY_OPTION[cat]]);
   return n;
 }
 
@@ -314,6 +384,22 @@ function row(o) {
     num.onblur = () => { num.value = state[o.key]; };
     ctl = el("div", {class: "range"}, slider, num);
   }
+  if (o.t === "w") {
+    r.append(label);
+    const boxes = el("div", {class: "checks weights"});
+    for (const [v, t] of o.of) {
+      const num = el("input", {type: "number", min: 0, max: 1000, step: 1, "aria-label": `${o.label} : ${t}`});
+      num.value = state[o.key][v];
+      num.oninput = () => {
+        const n = Math.round(+num.value);
+        if (num.value !== "" && Number.isFinite(n)) { state[o.key][v] = Math.min(1000, Math.max(0, n)); update(); }
+      };
+      num.onblur = () => { num.value = state[o.key][v]; };
+      boxes.append(el("label", {}, num, el("span", {text: t})));
+    }
+    r.append(el("div", {class: "desc", text: o.desc}), boxes, el("div", {class: "warn", id: "w-" + o.key}));
+    return r;
+  }
   if (o.t === "s") {
     r.append(label);
     const boxes = el("div", {class: "checks"});
@@ -348,14 +434,16 @@ function update() {
   const always = count(s, ["Shrine", "Rune Terminal", "Rune Upgrade", "Divine Beast"]);
   document.getElementById("always").textContent =
     `Toujours des checks : les ${s.dlc ? 136 : 120} sanctuaires, les 4 bornes des modules, leurs 3 améliorations et les 4 Créatures divines (${always}).`;
-  document.getElementById("row-shop_types").classList.toggle("off", !s.shop_sanity);
+  for (const o of OPTIONS) if (o.when) document.getElementById("row-" + o.key).classList.toggle("off", !o.when(s));
 
   const warn = (k, t) => { const w = document.getElementById("w-" + k); if (w) w.textContent = t || ""; };
   warn("shop_types", s.shop_sanity && !s.shop_types.length ? "Aucune boutique cochée : les boutiques ne donneront aucun check." : "");
   warn("goal_needs_divine_beasts", s.goal === "divine_beasts" && s.goal_needs_divine_beasts ? "Déjà le cas avec l'objectif « Créatures divines »." : "");
-  warn("dlc", s.dlc ? "Il faut avoir le DLC 2 (Ode aux Prodiges) installé dans le jeu." : "");
+  warn("dlc", s.dlc ? "Il faut avoir le pass d'extension installé dans le jeu." : "");
   warn("master_mode", s.master_mode ? "Seulement si ta partie est en mode Expert : sinon ces 117 coffres n'existent pas." : "");
-  warn("required_champion_powers", s.goal === "divine_beasts" ? "Ne compte que pour l'objectif « Battre Ganon »." : "");
+  const none = k => !Object.values(s[k]).some(Boolean);
+  warn("filler_weights", none("filler_weights") ? "Tout est à 0 : il faut au moins une sorte d'objet." : "");
+  warn("trap_weights", s.trap_percentage && none("trap_weights") ? "Tout est à 0 : il n'y aura aucun piège." : "");
   document.getElementById("name-warn").textContent = s.name.trim() ? "" : "Mets un nom de slot avant de générer.";
 
   const total = count(s);
@@ -405,9 +493,14 @@ function yamlLines() {
         }
         continue;
       }
-      const v = o.t === "t" ? String(s[o.key]) : String(s[o.key]);
+      if (o.t === "w") {
+        L.push(["kv", "  ", o.key, "", o.yaml]);
+        for (const [v, t] of o.of) L.push(["kv", "    ", v, String(s[o.key][v]), t]);
+        continue;
+      }
+      const v = String(s[o.key]);
       let note = o.yaml;
-      if (o.cats && !o.noCount) note = `${count({...s, shop_types: SHOP_TYPES.map(x => x[0])}, o.cats)} ${o.yaml}`;
+      if (o.cats && !o.noCount) note = `${count(s, o.cats)} ${o.yaml}`;
       L.push(["kv", "  ", o.key, v, note]);
     }
   }
@@ -443,7 +536,7 @@ function render() {
 // ---- import: a YAML of this game, one value per option (weights like {a: 50, b: 50} aren't read) ----
 function importYaml(text) {
   const s = defaults(), skipped = [];
-  let inGame = false, inShops = false, shops = null;
+  let inGame = false, inShops = false, shops = null, weights = null;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.replace(/\s+#.*$/, "").replace(/^\s*#.*$/, "");
     if (!line.trim()) continue;
@@ -453,6 +546,12 @@ function importYaml(text) {
       if (m && indent > 2) { shops.push(m[1].replace(/^["']|["']$/g, "")); continue; }
       inShops = false;
     }
+    if (weights && indent > 2) {
+      const m = line.match(/^\s+["']?(.+?)["']?:\s*(\d+)\s*$/);
+      if (m) weights[m[1]] = +m[2];
+      continue;
+    }
+    weights = null;
     if (indent === 0) inGame = line.trim() === GAME + ":";
     const m = line.match(/^(\s*)([A-Za-z_]+):\s*(.*?)\s*$/);
     if (!m) continue;
@@ -469,15 +568,16 @@ function importYaml(text) {
     }
     const o = BY_KEY[key];
     if (!o) { skipped.push(key); continue; }
-    if (o.t === "t") {
-      if (/^(true|on|yes)$/i.test(val)) s[key] = true; else if (/^(false|off|no)$/i.test(val)) s[key] = false; else skipped.push(key);
-    } else if (o.t === "c") {
-      if (o.choices.some(c => c[0] === val)) s[key] = val; else skipped.push(key);
-    } else if (o.t === "r") {
-      const n = Math.round(+val);
-      if (val !== "" && Number.isFinite(n)) s[key] = Math.min(o.max, Math.max(o.min, n)); else skipped.push(key);
+    if (o.t === "w") {  // (block form, or {Arrows: 10, ...}; a kind left out is one there is none of)
+      weights = s[key] = {};
+      for (const m of val.matchAll(/["']?([A-Za-z][A-Za-z ]*?)["']?:\s*(\d+)/g)) weights[m[1]] = +m[2];
+      continue;
     }
+    const v = valid(o, o.t === "c" ? val : /^(true|on|yes)$/i.test(val) ? true : /^(false|off|no)$/i.test(val) ? false :
+                       val === "" ? undefined : Math.round(+val));
+    if (v === undefined) skipped.push(key); else s[key] = v;
   }
+  for (const o of OPTIONS) if (o.t === "w") s[o.key] = valid(o, s[o.key]);
   if (shops) s.shop_types = SHOP_TYPES.map(x => x[0]).filter(x => shops.includes(x));
   return {s, skipped};
 }
@@ -498,6 +598,11 @@ document.getElementById("download").onclick = () => {
   document.body.append(a); a.click(); a.remove();
   say(state.name.trim() ? `Téléchargé : ${name}_BotW.yaml` : "Téléchargé, mais sans nom de slot : mets-en un avant de générer.", !state.name.trim());
 };
+for (const [title, set] of PRESETS)
+  document.getElementById("presets").append(el("button", {text: title, onclick: () => {
+    state = {...defaults(), name: state.name, description: state.description, ...structuredClone(set)};
+    build(); update(); say(`Préréglage « ${title} » choisi.`);
+  }}));
 document.getElementById("reset").onclick = () => { state = defaults(); build(); update(); say("Valeurs par défaut remises."); };
 document.getElementById("import").onchange = async (e) => {
   const f = e.target.files[0];
@@ -514,11 +619,8 @@ try {
   if (saved && typeof saved === "object") {
     for (const k of ["name", "description"]) if (typeof saved[k] === "string") state[k] = saved[k].slice(0, k === "name" ? 16 : 200);
     for (const o of OPTIONS) {
-      const v = saved[o.key];
-      if (o.t === "t" && typeof v === "boolean") state[o.key] = v;
-      else if (o.t === "c" && o.choices.some(c => c[0] === v)) state[o.key] = v;
-      else if (o.t === "r" && Number.isInteger(v)) state[o.key] = Math.min(o.max, Math.max(o.min, v));
-      else if (o.t === "s" && Array.isArray(v)) state[o.key] = SHOP_TYPES.map(x => x[0]).filter(x => v.includes(x));
+      const v = valid(o, saved[o.key]);
+      if (v !== undefined) state[o.key] = v;
     }
   }
 } catch (e) { /* (nothing saved, or no storage) */ }

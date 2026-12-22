@@ -1,34 +1,27 @@
-"""Quests give the Archipelago Item instead of their reward: RomFS overlay files made from your own game files.
+"""Quests give the Archipelago Item instead of their reward.
 
-A quest's check is its last step's flag (tools/extract.py). Its reward is what an event gives around completing it:
-an item-get scene (GetDemo<GetItemByName> / <GetManyItemsByName>) or rupees (Demo_IncreaseRupee) on the same path as a
-Demo_FlagON of that flag or a Demo_AdvanceQuest into the last step (within REACH events either way). The scene gets
-the Archipelago Item instead; rupees become 0, with an Archipelago Item scene after. A minigame's prizes (every tier,
-every run) all become the Archipelago Item, the Trial of the Sword no longer powers up the Master Sword (the item
-Progressive Master Sword does), and Hestu's trades add no slot (the Weapon / Bow / Shield Slot items do; the trades
-send checks) and his gift is the Archipelago Item, and so is the old man's paraglider. What they gave is in the item pool (worlds/botw/items.py). Event packs
-carry their own copies of the flows they use, so every copy of a changed flow is changed.
+A quest's check is its last step's flag (extract.py). Its reward is what an event gives around completing it: an item-get
+scene (GetDemo<GetItemByName> / <GetManyItemsByName>) or rupees (Demo_IncreaseRupee) on the same path as a Demo_FlagON of
+that flag or a Demo_AdvanceQuest into the last step (within REACH events either way). The scene gets the Archipelago Item
+instead; rupees become 0, with an Archipelago Item scene after.
 
+What they gave is in the item pool (worlds/botw/items.py), and so is what these no longer do: a minigame's prizes (every
+tier, every run), the paraglider, the runes and their "+", the Trials' power for the Master Sword, the slots of Hestu's
+trades and his gift, the Champions' Ballad's "+" powers and its Master Cycle.
+
+Event packs carry their own copies of the flows they use, so every copy of a changed flow is changed.
 Left as they are: KEEP, and rewards picked by an argument (the caller decides the item).
-
-Needs oead and evfl (botw_ap/.venv). Reads the overlay folder's copies first (the other tools wrote them):
-    botw_ap/.venv/Scripts/python -I tools/quest_rewards.py "<Savage Wind>/extracted" <overlay folder>
 """
-import glob
-import os
-import re
-import struct
-import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
-import evfl
-import oead
 from evfl.util import make_index, make_rindex
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import nin  # noqa: E402
-from ap_item import NAME  # noqa: E402
-from give_trigger import Flow, flow_bytes, rstb_update  # noqa: E402
+import byml
+import flows
+import nin
+from ap_item import NAME
+from game import TITLE
+from overlay import EVENTS
 
 REACH = 30
 KEEP = {
@@ -37,35 +30,28 @@ KEEP = {
     "GanonQuest", "bf2_collabo",  # not checks
 }
 GIVE = ("GetItemByName", "GetManyItemsByName")
+SWORD_POWER, SWORD_FULL = "MasterSword_Add_Power", "Open_MasterSword_FullPower"
+# the runes and their "+": the plateau shrines' terminals (Demo003_0: their own flags are the checks), the Sheikah Sensor
+# (Demo004_0, Purah's Demo032_0) and Purah's upgrades (Demo032_0; Hateno_SheikPad_Lv2_Total counts them: the checks)
+RUNE_PLUS = ("IsGet_Obj_RemoteBombLv2", "IsGet_Obj_StopTimerLv2", "IsGet_Obj_SheikSensorLv2")
+SENSOR = ("IsGet_Obj_SheikSensor", "IsStart_Obj_SheikSensor")
+RUNES = ("IsGet_Obj_RemoteBomb", "IsGet_Obj_StopTimer", "IsGet_Obj_Magnetglove", "IsGet_Obj_IceMaker", *SENSOR, *RUNE_PLUS)
+CYCLE = "IsGet_Obj_Motorcycle"
+SLOTS = ("WeaponPorchStockNum", "BowPorchStockNum", "ShieldPorchStockNum")
+VOID, NEVER = "AP_Void", "AP_Never"  # flags no event reads (where the game's own gifts go now), and that none sets
+# a flow has something to change only with one of these in it (reading each of the game's takes a while)
+MARKS = [m.encode() for m in (*GIVE, "Demo_IncreaseRupee", SWORD_POWER, SWORD_FULL, "PorchStockNum", "IsGet_Obj_", SENSOR[1],
+                              "Demo_OpenItemDownloadDemo", "Demo_DeletePorchItemInEquip", "BossRoom0", "BossRoom1")]
 
 
-def successors(e):
-    d = e.data
-    n = type(d).__name__
-    if n in ("ActionEvent", "SubFlowEvent", "JoinEvent"):
-        return [d.nxt.v] if d.nxt.v else []
-    if n == "SwitchEvent":
-        return [c.v for c in d.cases.values() if c.v]
-    if n == "ForkEvent":
-        return [x.v for x in d.forks] + ([d.join.v] if d.join.v else [])
-    return []
+def is_minigame(name):
+    return name.startswith("MiniGame") or name.endswith("_mini")
 
 
-def reach(start):
-    seen, front = set(), [(start, 0)]
-    while front:
-        e, dist = front.pop()
-        if e.name in seen or dist > REACH:
-            continue
-        seen.add(e.name)
-        front += [(s, dist + 1) for s in successors(e)]
-    return seen
-
-
-def give_scene(e):
+def scene(e):
     """the item an item-get scene gives (None: not one, or picked by an argument)"""
     d = e.data
-    if type(d).__name__ == "SubFlowEvent" and d.res_flowchart_name == "GetDemo" and d.entry_point_name in GIVE:
+    if getattr(d, "res_flowchart_name", None) == "GetDemo" and d.entry_point_name in GIVE:
         item = d.params.data.get("CheckTargetActorName")
         return item if isinstance(item, str) else None
     return None
@@ -73,275 +59,213 @@ def give_scene(e):
 
 def rupees(e):
     """the rupees an event gives (0: none)"""
-    d = e.data
-    if type(d).__name__ == "ActionEvent" and str(d.actor_action.v) == "Demo_IncreaseRupee":
-        v = d.params.data.get("Value")
-        return v if isinstance(v, int) and v > 0 else 0
-    return 0
+    act, p = flows.action(e)
+    n = p.get("Value") if act == "Demo_IncreaseRupee" else 0
+    return n if isinstance(n, int) and n > 0 else 0
 
 
-def is_minigame(name):
-    return name.startswith("MiniGame") or name.endswith("_mini")
+# ---- what is changed whatever the quest: each is a function (flow's Flow, event) that does it
+def _void(fl, e):
+    e.data.params.data["FlagName"] = VOID
 
 
-SWORD_POWER, SWORD_FULL = "MasterSword_Add_Power", "Open_MasterSword_FullPower"
-# the runes and their "+": items now (Progressive Remote Bomb...), so the game's own gifts go nowhere - the plateau
-# shrines' terminals (Demo003_0: their own flags are the checks), the Sheikah Sensor (Demo004_0, Purah's Demo032_0) and
-# Purah's upgrades (Demo032_0; Hateno_SheikPad_Lv2_Total counts them: the checks)
-RUNE_PLUS = ("IsGet_Obj_RemoteBombLv2", "IsGet_Obj_StopTimerLv2", "IsGet_Obj_SheikSensorLv2")
-RUNE_FLAGS = ("IsGet_Obj_RemoteBomb", "IsGet_Obj_StopTimer", "IsGet_Obj_Magnetglove", "IsGet_Obj_IceMaker",
-              "IsGet_Obj_SheikSensor", "IsStart_Obj_SheikSensor") + RUNE_PLUS
-VOID, NEVER = "AP_Void", "AP_Never"  # (give_trigger.py adds them)
-SLOTS = ("WeaponPorchStockNum", "BowPorchStockNum", "ShieldPorchStockNum")  # (Hestu's trades: what they add)
+def _no_value(fl, e):
+    e.data.params.data["Value"] = 0
 
 
-def fixed_effects(flow):
-    """{event name: (what for, what)}: what the Trial of the Sword does to the Master Sword (+10 power per trial,
-    awakened for good after the last) - the item Progressive Master Sword does it instead -, a slot Hestu's trade adds
-    (Weapon / Bow / Shield Slot items instead) and Hestu's Gift"""
+def _give(fl, e):
+    e.data.params.data["CheckTargetActorName"] = NAME
+
+
+def _no_rupees(fl, e):  # (and the Archipelago Item's scene right after)
+    _no_value(fl, e)
+    e.data.nxt = make_index(fl.give(NAME, e.data.nxt.v))
+
+
+def _no_power(fl, e):  # (+0: the action the flow already has for it)
+    actor = fl.actor(e.data.actor.v.identifier.name, actions=["Demo_IncreaseGameDataInt"])
+    e.data.actor_action = make_rindex(actor.find_action("Demo_IncreaseGameDataInt"))
+    _no_value(fl, e)
+
+
+def _not_awakened(fl, e):  # (the trial's own clear flag instead: it goes on right after anyway)
+    e.data.params.data["FlagName"] = "100enemy_Clear_Senior"
+
+
+def _keep_power(fl, e):  # (the power its "+" was going to replace stays: the Archipelago Item leaves the pouch instead)
+    e.data.params.data["PorchItemName"] = NAME
+
+
+def _never(fl, e):  # (Purah's offers: open until bought)
+    e.data.params.data["FlagName"] = NEVER
+
+
+def _skip(fl, e):
+    fl.redirect(e, e.data.nxt.v)
+
+
+def _has_sensor(fl, e):
+    # (a tower, Demo004_0: the first one gave the sensor and showed it off - its gauge waits for a sensor Link may not
+    # have, so the event never ended. Always the way for one he already has)
+    e.data.cases = {c: e.data.cases[1] for c in e.data.cases}
+
+
+def _download(fl, e):
+    """a rune's screen: the Archipelago Item's scene, then what came after (a plateau terminal: after Zelda's words about
+    the rune, which close that screen)"""
+    after = e.data.nxt.v
+    if fl.fc.name == "Demo003_0":
+        after = after.data.nxt.v
+        assert flows.action(after)[0] == "Demo_OpenMessageDialog", after.name
+        after = after.data.nxt.v
+    fl.redirect(e, fl.give(NAME, after))
+
+
+def _goal_gate(fl, e):
+    """Hyrule Castle's sanctum, first visit and later: Calamity Ganon only once the goal is met (AP_GoalReady, the
+    client's). Until then the game's banner and no fight: it stays empty until Link comes back"""
+    sealed = fl.system("Demo_OpenDungeonMessage", {"MessageId": "EventFlowMsg/Archipelago:SanctumSealed"})
+    gate = fl.flag("AP_GoalReady", e, sealed)
+    for ep in fl.fc.entry_points:
+        if ep.main_event.v is e:
+            ep.main_event = make_index(gate)
+
+
+NEW_SCENE = (_no_rupees, _download)  # (an item-get scene where there wasn't one)
+GIVES = (_give, *NEW_SCENE)
+
+
+def always(name, f):
+    """{event name: (what for: a quest's name in the game, or ours, how to change it)} whatever quest is done there"""
     out = {}
-    for e in flow.flowchart.events:
-        d = e.data
-        if type(d).__name__ != "ActionEvent":
-            continue
-        act, p = str(d.actor_action.v), d.params.data if d.params else {}
+    for e in f.flowchart.events:
+        act, p = flows.action(e)
+        ask, asked = flows.query(e)
+        d, flag = e.data, p.get("FlagName") if act == "Demo_FlagON" else None
+        asked = asked.get("FlagName") if ask == "CheckFlag" else None
+        gift = scene(e) or ""
         if act in ("Demo_SetGameDataInt", "Demo_IncreaseGameDataInt") and p.get("GameDataIntName") == SWORD_POWER:
-            out[e.name] = ("100enemy", f"sword power {p.get('Value')}")
+            out[e.name] = "100enemy", _no_power
         elif act == "Demo_IncreaseGameDataInt" and p.get("GameDataIntName") in SLOTS:
-            out[e.name] = ("Hestu", f"slot {p['GameDataIntName']}")
-        elif act == "Demo_FlagON" and p.get("FlagName") == SWORD_FULL:
-            out[e.name] = ("100enemy", "sword awakened")
-        elif act == "Demo_FlagON" and p.get("FlagName") in RUNE_FLAGS:
-            out[e.name] = ("Runes", "void " + p["FlagName"])
-        elif act == "Demo_FlagON" and p.get("FlagName") == "IsGet_Obj_Motorcycle":  # (the item Master Cycle Zero gives it)
-            out[e.name] = ("BalladOfHeroes", "void " + p["FlagName"])
-        elif act == "Demo_OpenItemDownloadDemo" and flow.name == "Demo003_0":  # (a plateau shrine's terminal: the rune it shows)
-            out[e.name] = ("Runes", "rune download")
-        elif act == "Demo_OpenItemDownloadDemo" and p.get("IsPowerUp"):  # (Purah's upgrade, Demo032_0: its "+" shown)
-            out[e.name] = ("Runes", "rune download")
+            out[e.name] = "Hestu", _no_value
+        elif flag == SWORD_FULL:
+            out[e.name] = "100enemy", _not_awakened
+        elif flag in RUNES:
+            out[e.name] = "Runes", _void
+        elif flag == CYCLE:
+            out[e.name] = "BalladOfHeroes", _void
+        elif act == "Demo_OpenItemDownloadDemo" and (name == "Demo003_0" or p.get("IsPowerUp")):
+            out[e.name] = "Runes", _download
         elif act == "Demo_DeletePorchItemInEquip" and str(p.get("PorchItemName", "")).startswith("Obj_HeroSoul_"):
-            out[e.name] = ("BalladOfHeroes", "keep " + p["PorchItemName"])
-    if flow.name == "HyruleCastle":  # (the sanctum, first visit and later: Calamity Ganon only once the goal is met)
-        for ep in flow.flowchart.entry_points:
+            out[e.name] = "BalladOfHeroes", _keep_power
+        elif asked in RUNE_PLUS:
+            out[e.name] = "Runes", _never
+        elif asked in SENSOR and name == "Demo004_0":
+            out[e.name] = "Runes", _has_sensor
+        elif name == "Demo003_0" and (getattr(d, "res_flowchart_name", ""), getattr(d, "entry_point_name", "")) == \
+                ("OperationGuide", "Guide_ItemUse"):  # (how to use a rune Link didn't get)
+            out[e.name] = "Runes", _skip
+        elif gift.startswith("Obj_DLC_HeroSoul_"):
+            out[e.name] = "BalladOfHeroes", _give
+        elif gift == "Obj_ProofKorok":
+            out[e.name] = "Hestu", _give
+        elif gift == "PlayerStole2":
+            out[e.name] = "FindDungeon", _give
+    if name == "HyruleCastle":
+        for ep in f.flowchart.entry_points:
             if ep.name in ("BossRoom0", "BossRoom1"):
-                out[ep.main_event.v.name] = ("Sanctum", "goal gate")
-    for e in flow.flowchart.events:
-        d = e.data
-        if type(d).__name__ == "SwitchEvent" and str(d.actor_query.v) == "CheckFlag" and                 (d.params.data.get("FlagName") or "") in RUNE_PLUS:  # (Purah's offers: open until bought)
-            out[e.name] = ("Runes", "never " + d.params.data["FlagName"])
-        elif type(d).__name__ == "SubFlowEvent" and (d.res_flowchart_name, d.entry_point_name) ==                 ("OperationGuide", "Guide_ItemUse") and flow.name == "Demo003_0":
-            out[e.name] = ("Runes", "skip rune tips")
-        elif type(d).__name__ == "SwitchEvent" and str(d.actor_query.v) == "CheckFlag" and flow.name == "Demo004_0" and \
-                (d.params.data.get("FlagName") or "") in ("IsGet_Obj_SheikSensor", "IsStart_Obj_SheikSensor"):
-            out[e.name] = ("Runes", "skip sensor tour")
-    for e in flow.flowchart.events:
-        if str(give_scene(e)).startswith("Obj_DLC_HeroSoul_"):  # (the Champions' Ballad's "+": an item now)
-            out[e.name] = ("BalladOfHeroes", give_scene(e))
-        if give_scene(e) == "Obj_ProofKorok":
-            out[e.name] = ("Hestu", "Obj_ProofKorok")
-        elif give_scene(e) == "PlayerStole2":  # (the paraglider: the item Paraglider instead)
-            out[e.name] = ("FindDungeon", "PlayerStole2")
+                out[ep.main_event.v.name] = "Sanctum", _goal_gate
     return out
 
 
-def rewards(flow, flow_name, quests):
-    """{event name: (quest, what it gives)} for the rewards of quests completed in this flow, and every prize of a
-    minigame's own flow"""
-    events = flow.flowchart.events
-    if is_minigame(flow_name):
-        return {e.name: (flow_name, give_scene(e)) for e in events if give_scene(e)}
-    done = defaultdict(set)  # quest -> its completing events here
-    for e in events:
-        d = e.data
-        if type(d).__name__ != "ActionEvent":
-            continue
-        act, p = str(d.actor_action.v), d.params.data if d.params else {}
-        for q, (flag, last) in quests.items():
-            if (act == "Demo_FlagON" and p.get("FlagName") == flag) or                     (act == "Demo_AdvanceQuest" and (p.get("QuestName") or flow_name) == q and p.get("StepName") == last):
-                done[q].add(e.name)
-    if not done:
-        return {}
+def reach(start):
+    seen, front = set(), [(start, 0)]
+    while front:
+        e, far = front.pop()
+        if e.name not in seen and far <= REACH:
+            seen.add(e.name)
+            front += [(x, far + 1) for x in flows.after(e)]
+    return seen
+
+
+def rewards(name, f, quests):
+    """the same for the rewards of the quests done in this flow, and every prize of a minigame's own"""
+    events = {e.name: e for e in f.flowchart.events}
+    if is_minigame(name):
+        return {n: (name, _give) for n, e in events.items() if scene(e)}
+    done = defaultdict(set)  # quest -> the events here that end it
+    for n, e in events.items():
+        act, p = flows.action(e)
+        for q, (flag, last) in quests.items() if act in ("Demo_FlagON", "Demo_AdvanceQuest") else ():
+            if p.get("FlagName") == flag if act == "Demo_FlagON" else \
+                    (p.get("QuestName") or name) == q and p.get("StepName") == last:
+                done[q].add(n)
+    from_end = {n: reach(events[n]) for ends in done.values() for n in ends}
     out = {}
-    reached = {}
-    by_name = {x.name: x for x in events}
-    for e in events:
-        what = give_scene(e) or (f"{rupees(e)} rupees" if rupees(e) else None)
-        if not what:
-            continue
-        after = reached.setdefault(e.name, reach(e))
-        for q, names in done.items():
-            if names & after or any(e.name in reached.setdefault(c, reach(by_name[c])) for c in names):
-                out[e.name] = (q, what)
+    for n, e in events.items() if done else ():
+        if scene(e) or rupees(e):
+            after = reach(e)
+            for q, ends in done.items():
+                if ends & after or any(n in from_end[end] for end in ends):
+                    out[n] = q, _give if scene(e) else _no_rupees
     return out
 
 
-def main(ex, out):
-    romfs, aoc = os.path.join(ex, "romfs"), os.path.join(ex, "aoc1")
-
-    def src(rel):
-        p = os.path.join(out, rel)
-        return open(p if os.path.exists(p) else os.path.join(romfs, rel), "rb").read()
-
-    def put(rel, data):
-        p = os.path.join(out, rel)
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "wb") as fh:
-            fh.write(data)
-
-    title_raw = src("Pack/TitleBG.pack")
-    quests = {}
-    for q in nin.byml(nin.sarc(title_raw)["Quest/QuestProduct.sbquestpack"]):
-        n = q["Name"]
-        if n in KEEP or is_minigame(n):
-            continue
-        quests[n] = (q["Steps"][-1]["NextFlag"], q["Steps"][-1]["Name"])
-    # the packs and their flows (the add-on content's event packs too)
-    packs = [("Pack/TitleBG.pack", None)]
-    for base, prefix in ((romfs, ""), (aoc, "aoc/0010/")):
-        for p in sorted(glob.glob(os.path.join(base, "Event", "*.sbeventpack"))):
-            packs.append((prefix + "Event/" + os.path.basename(p), base))
-    def read_pack(rel, base):
-        if base is None:
-            return title_raw
-        p = os.path.join(out, rel)
-        return open(p if os.path.exists(p) else os.path.join(base, "Event", os.path.basename(rel)), "rb").read()
-    # pass 1: which events of which flows (by file name) are quest rewards
-    change = {}  # flow file -> {event name: (quest, item)}
-    for rel, base in packs:
-        for k, v in nin.sarc(read_pack(rel, base)).items():
-            if not k.endswith(".bfevfl") or k in change:
+def main(ov):
+    title = ov.pack(TITLE)
+    quests = {}  # {quest: (its last step's flag, that step)}
+    for q in byml.read(title["Quest/QuestProduct.sbquestpack"]):
+        if q["Name"] not in KEEP and not is_minigame(q["Name"]):
+            quests[q["Name"]] = q["Steps"][-1]["NextFlag"], q["Steps"][-1]["Name"]
+    # which events of which flows (by file name) to change
+    packs = [TITLE, *ov.files("Event", ".sbeventpack")]
+    flow_of = lambda key: key.rsplit("/", 1)[1].removesuffix(flows.EXT)
+    change, holds = {}, defaultdict(list)  # {flow file: {event name: (what for, how)}}, {pack: its flow files}
+    seen = set()
+    for rel in packs:
+        for key, data in (title if rel == TITLE else nin.Sarc(ov.read(rel))).items():
+            if not key.endswith(flows.EXT):
                 continue
-            f = evfl.EventFlow()
-            f.read(v)
-            found = rewards(f, os.path.basename(k)[:-7], quests)
-            found.update(fixed_effects(f))
+            holds[rel].append(key)
+            if key in seen or not any(m in data for m in MARKS):
+                continue
+            seen.add(key)
+            f = flows.read(data)
+            found = rewards(flow_of(key), f, quests) | always(flow_of(key), f)
             if found:
-                change[k] = found
-    # (a quest's own flow: which check its Archipelago Item stands for, tools/real_rewards.py. Not the minigames: they pay
-    # at every win)
-    with open(os.path.join(out, "ap_flows.txt"), "w", encoding="ascii", newline="\n") as fh:
-        for k, ev in sorted(change.items()):
-            whose = {q for q, item in ev.values() if not re.match(r"(void|never|keep|skip|slot|goal|sword) ", item)}
-            if len(whose) == 1 and (q := whose.pop()) in quests:
-                fh.write(f"{os.path.basename(k)[:-7]} {quests[q][0]}\n")
-    # pass 2: every copy of those flows
-    sizes, packs_changed, by_quest = {}, 0, defaultdict(set)
-    new_scene = {os.path.basename(k) for k, ev in change.items()
-                 if any(w.endswith(" rupees") or w == "rune download" for _, w in ev.values())}
-    for rel, base in packs:
-        raw = read_pack(rel, base)
-        files = nin.sarc(raw)
-        mine = [k for k in files if k in change]
+                change[key] = found
+    # which check each flow's Archipelago Item stands for (not the minigames': they pay at every win)
+    for key, events in change.items():
+        whose = {q for q, how in events.values() if how in GIVES}
+        if len(whose) == 1 and (q := whose.pop()) in quests:
+            ov.gifts[flow_of(key)] = quests[q][0]
+    # every copy of them
+    packed = 0
+    for rel in packs:
+        mine = [key for key in holds[rel] if key in change]
         if not mine:
             continue
-        new_files = {}
-        for k in mine:
-            f = evfl.EventFlow()
-            f.read(files[k])
-            fl = Flow(f.flowchart)
+        raw = None if rel == TITLE else ov.read(rel)
+        files = title if rel == TITLE else nin.sarc(raw)
+        for key in mine:
+            f = flows.read(files[key])
+            fl = flows.Flow(f)
             for e in list(f.flowchart.events):
-                if e.name not in change[k]:
-                    continue
-                q, item = change[k][e.name]
-                by_quest[q].add(item)
-                if item.startswith("void "):
-                    e.data.params.data["FlagName"] = VOID
-                elif item.startswith("never "):
-                    e.data.params.data["FlagName"] = NEVER
-                elif item.startswith("keep "):  # (the item it was going to replace: the Archipelago Item instead)
-                    e.data.params.data["PorchItemName"] = NAME
-                elif item == "skip rune tips":  # (how to use a rune Link didn't get: whatever led here goes past)
-                    for x in f.flowchart.events:
-                        if hasattr(x.data, "nxt") and x.data.nxt.v is e:
-                            x.data.nxt = make_index(e.data.nxt.v)
-                elif item == "skip sensor tour":
-                    # (a tower, Demo004_0: the first one gave the sensor and showed it off - its gauge waits for a
-                    # sensor Link may not have, so the event never ended. Always the way for one he already has)
-                    e.data.cases = {c: e.data.cases[1] for c in e.data.cases}
-                elif item == "rune download":
-                    # the rune's screen -> the Archipelago Item's scene, then what came after (a plateau terminal: after
-                    # Zelda's words about the rune, which close that screen)
-                    after = e.data.nxt.v
-                    if f.name == "Demo003_0":
-                        talk = after.data.nxt.v
-                        assert str(talk.data.actor_action.v) == "Demo_OpenMessageDialog", talk.name
-                        after = talk.data.nxt.v
-                    ap = fl.subflow("GetDemo", "GetItemByName", {"CheckTargetActorName": NAME,
-                                                                 "IsInvalidOpenPouch": False}, after)
-                    for x in f.flowchart.events:
-                        t = type(x.data).__name__
-                        if t == "ForkEvent":
-                            x.data.forks = [make_rindex(ap) if b.v is e else b for b in x.data.forks]
-                        elif t == "SwitchEvent":
-                            x.data.cases = {c: make_rindex(ap) if b.v is e else b for c, b in x.data.cases.items()}
-                        elif hasattr(x.data, "nxt") and x.data.nxt.v is e:
-                            x.data.nxt = make_index(ap)
-                    for ep in f.flowchart.entry_points:
-                        if ep.main_event.v is e:
-                            ep.main_event = make_index(ap)
-                elif item == "goal gate":
-                    # (AP_GoalReady: the client's, on once the goal's requirements are met; off: the game's banner, and
-                    # no fight - the sanctum stays empty until Link comes back with them)
-                    sealed = fl.action("EventSystemActor", "Demo_OpenDungeonMessage", {
-                        "IsWaitFinish": True, "MessageId": "EventFlowMsg/Archipelago:SanctumSealed"})
-                    gate = fl.switch("EventSystemActor", "CheckFlag", {"FlagName": "AP_GoalReady"}, {1: e, 0: sealed})
-                    for ep in f.flowchart.entry_points:
-                        if ep.main_event.v is e:
-                            ep.main_event = make_index(gate)
-                elif item.startswith("slot "):
-                    e.data.params.data["Value"] = 0
-                elif item.startswith("sword power"):  # (+0: the action the flow already has for it)
-                    a = fl.actor(e.data.actor.v.identifier.name, actions=["Demo_IncreaseGameDataInt"])
-                    e.data.actor_action = make_rindex(a.find_action("Demo_IncreaseGameDataInt"))
-                    e.data.params.data["Value"] = 0
-                elif item == "sword awakened":  # (the trial's own clear flag instead: it goes on right after anyway)
-                    e.data.params.data["FlagName"] = "100enemy_Clear_Senior"
-                elif give_scene(e):
-                    e.data.params.data["CheckTargetActorName"] = NAME
-                else:  # (rupees: none, and the Archipelago Item's scene right after)
-                    e.data.params.data["Value"] = 0
-                    e.data.nxt = make_index(fl.subflow("GetDemo", "GetItemByName", {
-                        "CheckTargetActorName": NAME, "IsInvalidOpenPouch": False}, e.data.nxt.v))
-            new_files[k] = flow_bytes(f)
-            sizes[k] = len(new_files[k]) + 0x800
-        if base is None:  # TitleBG.pack: in place, every other file kept where it was
-            for k, v in new_files.items():
-                raw = nin.sarc_replace_inplace(raw, k, v)
-            put(rel, raw)
-        else:
-            w = oead.SarcWriter.from_sarc(oead.Sarc(oead.yaz0.decompress(raw)))
-            for k, v in new_files.items():
-                w.files[k] = v
-            data = w.write()[1]
-            put(rel, oead.yaz0.compress(data, data_alignment=struct.unpack_from(">I", raw, 8)[0]))
-            sizes[("Aoc/0010/" if rel.startswith("aoc/") else "") + "Event/" + os.path.basename(rel)[:-12] +
-                  ".beventpack"] = len(data) + 0x1000
-        packs_changed += 1
+                if e.name in change[key]:
+                    change[key][e.name][1](fl, e)
+            files[key] = flows.write(f)
+            ov.need(key, len(files[key]), new=True)
+        if raw:
+            data = nin.sarc_write(files, nin.yaz0(raw))
+            ov.write(rel, nin.yaz0_pack(data, nin.yaz0_align(raw)), len(data), new=True)
+        packed += 1
     # an event now playing the item-get scene where it didn't lists GetDemo among the flows it loads, as the game's do
-    if new_scene:
-        boot = oead.Sarc(src("Pack/Bootup.pack"))
-        ei = oead.byml.from_binary(oead.yaz0.decompress(bytes(boot.get_file("Event/EventInfo.product.sbyml").data)))
-        for key in list(ei.keys()):
-            info = ei[key]
-            subs = [str(x["file"]) for x in info["subfile"]] if "subfile" in info else []
-            if (key.split("<")[0] + ".bfevfl" in new_scene or new_scene & set(subs)) and "GetDemo.bfevfl" not in subs:
-                h = oead.byml.Hash()
-                h["file"] = "GetDemo.bfevfl"
-                if "subfile" not in info:
-                    info["subfile"] = oead.byml.Array()
-                info["subfile"].append(h)
-        bw = oead.SarcWriter.from_sarc(boot)
-        eib = oead.byml.to_binary(ei, big_endian=False, version=2)
-        bw.files["Event/EventInfo.product.sbyml"] = oead.yaz0.compress(eib)
-        sizes["Event/EventInfo.product.byml"] = len(eib) + 0x1000
-        put("Pack/Bootup.pack", bw.write()[1])
-    rel = "System/Resource/ResourceSizeTable.product.srsizetable"
-    put(rel, rstb_update(src(rel), sizes))
-    for q in sorted(by_quest):
-        print(f"  {q}: {', '.join(sorted(by_quest[q]))}")
-    print(f"quest rewards: {len(by_quest)} quests, {sum(len(v) for v in change.values())} reward scenes in "
-          f"{len(change)} flows, {packs_changed} packs")
-
-
-if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    fresh = {flow_of(k) + flows.EXT for k, ev in change.items() if any(how in NEW_SCENE for _, how in ev.values())}
+    for name, line in byml.read(ov.boot[EVENTS]).items():
+        loads = {x["file"] for x in line.get("subfile", ())}
+        if (name.split("<")[0] + flows.EXT in fresh or fresh & loads) and "GetDemo.bfevfl" not in loads:
+            line.setdefault("subfile", []).append({"file": "GetDemo.bfevfl"})
+            ov.events[name] = line
+    whose = Counter(q for ev in change.values() for q, _ in ev.values())
+    ov.log("quests: " + ", ".join(f"{q} {n}" if n > 1 else q for q, n in sorted(whose.items())))
+    ov.log(f"quests: {len(whose)} of them, {sum(whose.values())} changes in {len(change)} flows, {packed} packs")
