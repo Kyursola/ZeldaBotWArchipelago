@@ -1,4 +1,6 @@
 from . import BotWTestBase
+from ..items import REGION_NAMES
+from ..locations import ADJACENT, PLATEAU
 
 RUNES = ["Progressive Remote Bomb", "Magnesis", "Progressive Stasis", "Cryonis"]
 
@@ -87,6 +89,24 @@ class RegionLockTest(BotWTestBase):
         closed = [r for r in ("Hebra", "Akkala", "Eldin") if f"{r} Map" not in self.world.start_maps]
         for r in closed:
             self.assertFalse(self.can_reach_region(r))
+
+    def test_no_starting_region_is_cut_off(self):
+        for n in range(1, 14):
+            self.world.options.starting_regions.value = n
+            for _ in range(200):
+                left = {REGION_NAMES.index(m.removesuffix(" Map")) for m in self.world._starting_maps()}
+                self.assertEqual(len(left), n)
+                reached = [PLATEAU]
+                for i in reached:  # (it grows)
+                    reached += left & set(ADJACENT[i])
+                    left -= set(reached)
+                self.assertFalse(left)
+
+    def test_ways_that_only_look_open(self):
+        for a, b in (("Woodland", "Akkala"), ("Central", "Wasteland"), ("Central", "Gerudo"), ("Tabantha", "Gerudo")):
+            i, j = REGION_NAMES.index(a), REGION_NAMES.index(b)
+            self.assertNotIn(j, ADJACENT[i])
+            self.assertNotIn(i, ADJACENT[j])
 
     def test_the_other_regions_a_quest_sends_link_to(self):
         self.collect_all_but(["Eldin Map", "Akkala Map"])

@@ -28,7 +28,7 @@ def load(name):
 LOCATIONS = load("locations")
 LOC_IDS = {l["name"]: LOC_BASE + l["hash"] for l in LOCATIONS}
 BY_NAME = {l["name"]: l for l in LOCATIONS}
-# the towers' regions and which border which (tools/areas.py)
+# the towers' regions, and from each one those Link can go into (tools/areas.py)
 REGIONS = load("regions")
 PLATEAU, ADJACENT = REGIONS["plateau"], REGIONS["adjacent"]
 assert REGIONS["names"] == REGION_NAMES

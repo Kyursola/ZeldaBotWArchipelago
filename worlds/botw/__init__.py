@@ -146,11 +146,12 @@ class BotWWorld(World):
         return [places[min(int(first + k * step), len(places) - 1)] for k in range(n)]
 
     def _starting_maps(self):
-        """the regions open from the start: one next to the Great Plateau, then each next to one already open"""
+        """the regions open from the start: each one Link can go into from the Great Plateau or from one already open, so
+        none is cut off by a locked one"""
         is_open = [PLATEAU]
         for _ in range(self.options.starting_regions.value):
             near = sorted({j for i in is_open for j in ADJACENT[i]} - set(is_open))
-            is_open.append(self.random.choice([j for j in near if len(is_open) > 1 or j in ADJACENT[PLATEAU]]))
+            is_open.append(self.random.choice(near))
         return [f"{REGION_NAMES[i]} Map" for i in is_open[1:]]
 
     def _options_from(self, slot_data):

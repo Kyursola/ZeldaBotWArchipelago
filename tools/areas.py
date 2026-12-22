@@ -1,7 +1,7 @@
 """The game's own maps of Hyrule's areas (Ecosystem in Bootup.pack): which Sheikah Tower's map a place is on - the regions
 that region lock opens one by one; Savage Wind reads the same grid (runtime/ap_region.c) - and what climate it has.
 
-    python tools/areas.py "<Savage Wind folder>/extracted"   # the regions, and which borders which
+    python tools/areas.py "<Savage Wind folder>/extracted"   # the regions, and from which one Link can go into which
 """
 import struct
 import sys
@@ -11,6 +11,14 @@ import nin
 from game import BOOT, Game
 
 BURNING = {"EldinClimateLv1", "EldinClimateLv2"}  # (Death Mountain: Link burns there without fire protection)
+# Regions that touch, but where Link can't go from the first into the second without a step in a third one. Tried on the
+# game's own relief (Terrain/A/MainField): walking, 30 m of climbing between two places to stand on (a single stamina
+# wheel), 80 m of swimming, and any way down.
+NO_WAY = {("Woodland", "Akkala"), ("Akkala", "Woodland"),      # (8 m, at the northern edge of the world)
+          ("Central", "Wasteland"), ("Wasteland", "Central"),  # (the bogs at the bottom of the canyon by the plateau)
+          ("Central", "Gerudo"), ("Gerudo", "Central"),        # (the same bogs, under the highlands' cliffs)
+          ("Tabantha", "Gerudo"), ("Gerudo", "Tabantha"),      # (cliffs)
+          ("Ridgeland", "Hebra")}                              # (cliffs: down them only)
 
 
 class Areas:
@@ -52,6 +60,12 @@ class Areas:
         return out
 
 
+def ways(regions, names):
+    """for each region, those Link can go into from it"""
+    near = regions.borders()
+    return [[j for j in sorted(near[i]) if (names[i], names[j]) not in NO_WAY] for i in sorted(near)]
+
+
 def boot(game):
     return nin.sarc(game.read(BOOT))
 
@@ -72,5 +86,6 @@ class Climate:
 
 if __name__ == "__main__":
     from world import items
-    for r, near in sorted(regions(boot(Game(sys.argv[1]))).borders().items()):
-        print(f"{items.REGION_NAMES[r]:14} -> {', '.join(items.REGION_NAMES[n] for n in sorted(near))}")
+    names = items.REGION_NAMES
+    for name, near in zip(names, ways(regions(boot(Game(sys.argv[1]))), names)):
+        print(f"{name:14} -> {', '.join(names[n] for n in near)}")

@@ -5935,7 +5935,7 @@ index 0000000..61659a6
 +}
 diff --git a/runtime/ui/ap_world.inc b/runtime/ui/ap_world.inc
 new file mode 100644
-index 0000000..dceccf6
+index 0000000..883eba8
 --- /dev/null
 +++ b/runtime/ui/ap_world.inc
 @@ -0,0 +1,4121 @@
@@ -5969,7 +5969,7 @@ index 0000000..dceccf6
 +    7377000071LL, 7377000072LL, 7377000073LL, 7377000074LL, 7377000075LL, 7377000076LL,
 +    0LL, 7377000077LL, 7377000078LL, 7377000079LL, 7377000080LL, 7377000081LL,
 +    7377000082LL, 7377000083LL, 7377000084LL};
-+const uint16_t AP_REGION_NEAR[15] = {0x4012, 0x4005, 0x402a, 0x164, 0x4e21, 0x48dc, 0x1a8, 0x3960, 0x20c8, 0xc10, 0xa10, 0x16b0, 0x2880, 0x1180, 0x37};
++const uint16_t AP_REGION_NEAR[15] = {0x4012, 0x4001, 0x4008, 0x144, 0x4a21, 0x48d0, 0x1a8, 0x3960, 0x20c8, 0xc10, 0xa00, 0x16b0, 0x2880, 0x1180, 0x36};
 +const uint32_t AP_BEASTS_CLEARED[4] = {0xb742dd6cu, 0x39d2bcdfu, 0x4007e1eeu, 0x18d100e9u};
 +const ApCategory AP_CATEGORIES[] = {
 +    {"Shrine", 0}, {"Rune Terminal", 0}, {"Shrine Chest", 0}, {"Korok", 1}, {"Chest", 2},

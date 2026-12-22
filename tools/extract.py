@@ -457,9 +457,8 @@ def main(ex):
     assert all(l.get("after", l["name"]) in names for l in lines)
     (DATA / "locations.json").write_text("[\n" + ",\n".join(json.dumps(l, ensure_ascii=False) for l in lines) + "\n]\n",
                                          encoding="utf8", newline="\n")
-    borders = h.regions.borders()
     (DATA / "regions.json").write_text(json.dumps(
-        {"names": items.REGION_NAMES, "plateau": PLATEAU, "adjacent": [sorted(borders[r]) for r in sorted(borders)]}) + "\n",
+        {"names": items.REGION_NAMES, "plateau": PLATEAU, "adjacent": areas.ways(h.regions, items.REGION_NAMES)}) + "\n",
         encoding="utf8", newline="\n")
     for (kind, dlc), n in sorted(Counter((l["category"], l["dlc"]) for l in lines).items()):
         print(f"{kind:20}{'DLC' if dlc else '':4}{n:5}")

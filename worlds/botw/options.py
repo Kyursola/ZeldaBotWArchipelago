@@ -236,8 +236,8 @@ class RegionLock(Toggle):
 
 
 class StartingRegions(Range):
-    """With Region Lock on, how many regions are open from the start, besides the Great Plateau: the first next to it,
-    each other one next to one already open."""
+    """With Region Lock on, how many regions are open from the start, besides the Great Plateau. Link can get to each of them
+    from the plateau, straight or through the others: none is cut off by a locked region."""
     display_name = "Starting Regions"
     range_start = 1
     range_end = 13

@@ -50,7 +50,8 @@ gives what it does in the base game.
 
 ### Region lock
 Hyrule opens region by region from the Great Plateau, one **Map** item for each Sheikah Tower's region. Walk into a region
-that is still locked and the fog thickens, whites everything out, and Link is back where he came from.
+that is still locked and the fog thickens, whites everything out, and Link is back where he came from. You choose how many
+regions are open from the start; each can be reached on foot from the plateau, straight or through the others.
 
 <img src="docs/images/region-lock.jpg" alt="Link walks into a locked region, the fog rises, it whites out, and he is back outside" width="100%">
 
