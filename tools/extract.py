@@ -5,7 +5,7 @@ locations.py says what a line holds), and regions.json, the towers' regions.
 
 A check is one of the flags the game saves: on, the thing is done. Its id comes from the flag, so a check can be renamed
 or moved here, never lost. The runes each one takes aren't in any game file: tools/runes.json (tools/runes.py). Run after
-it: tools/map_points.py (the game's own tracker), tools/poptracker.py.
+it: tools/map_points.py (the game's own tracker).
 """
 import json
 import math

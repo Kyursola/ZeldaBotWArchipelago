@@ -1,5 +1,5 @@
 """What each check needs before logic expects it. Plain data and functions, no Archipelago import: the world
-(__init__.py), the in-game map (tools/map_points.py) and the PopTracker pack (tools/poptracker.py) read the same rules.
+(__init__.py) and the in-game map (tools/map_points.py) read the same rules.
 
 need(l) puts together, whatever the options:
 - off the Great Plateau, the Paraglider

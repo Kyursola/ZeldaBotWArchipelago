@@ -23,7 +23,7 @@ WIDTH = 480  # (the stored picture: sharp at the hover panel's size; ~40 KB each
 def fetch(name):
     """a wiki's file: the full screenshot, shrunk here (their thumbnails are only 200 wide)"""
     h = hashlib.md5(name.encode()).hexdigest()  # (MediaWiki's folders: the file name's md5)
-    ask = urllib.request.Request(f"{WIKI}/{h[0]}/{h[:2]}/{name}", headers={"User-Agent": "BotW-AP-launcher"})
+    ask = urllib.request.Request(f"{WIKI}/{h[0]}/{h[:2]}/{name}", headers={"User-Agent": "BotW-AP"})
     with urllib.request.urlopen(ask, timeout=30) as r:
         pic = Image.open(io.BytesIO(r.read())).convert("RGB")
     if pic.width > WIDTH:

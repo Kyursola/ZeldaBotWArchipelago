@@ -5,316 +5,238 @@
 **A multiworld randomizer for _The Legend of Zelda: Breath of the Wild_, running natively on the
 [Savage Wind](https://github.com/Revivedx/SavageWindRecomp) PC recompilation.**
 
-<img src="docs/images/title.jpg" alt="The title screen, with ARCHIPELAGO under the logo" width="720">
+<img src="docs/images/play.jpg" alt="Link gliding off the Great Plateau; the panel at the top right counts the checks found and in logic" width="820">
 
 ![Archipelago 0.6.8+](https://img.shields.io/badge/Archipelago-0.6.8%2B-6d8be8)
-![Savage Wind 0.7.0-beta.1](https://img.shields.io/badge/Savage%20Wind-0.7.0--beta.1%2B-c9a227)
+![Savage Wind 0.7.1-beta.1](https://img.shields.io/badge/Savage%20Wind-0.7.1--beta.1-c9a227)
 ![Game version 1.9.0](https://img.shields.io/badge/BotW-1.9.0-3f8f5f)
-![Checks](https://img.shields.io/badge/checks-up%20to%204%2C136-b5523b)
+![Checks](https://img.shields.io/badge/checks-up%20to%203%2C959-b5523b)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
 </div>
 
-Shrines, Korok Seeds, chests, towers, memories, quests, Divine Beasts and shops all become checks, and optionally the
-Hyrule Compendium, bosses and every named place too; nothing you find is the game's own reward (what you turn off
-stays as in the base game). What other players send you arrives **at once, with the game's own item-get scene**,
-wherever Link is. The whole Archipelago client is built into the game: no extra client window, and a launcher
-sets everything up for you.
+Shrines, Korok Seeds, chests, towers, memories, quests, Divine Beasts and shops become checks: what they give is somewhere
+in the multiworld, and what the other players find for you arrives at once, with the game's own item scene, wherever Link
+is. The whole client is inside the game: no other window to keep open.
 
----
-
-## Contents
-- [Features](#features)
-- [What you need](#what-you-need)
-- [Install with the launcher](#install-with-the-launcher)
-- [Install by hand](#install-by-hand)
-- [Play](#play)
-- [Options](#options)
-- [Building from source](#building-from-source)
-- [Notes](#notes)
+**[Features](#features)** &middot; **[Install](#install)** &middot; **[Play](#play)** &middot; **[Options](#options)**
+&middot; **[For developers](#for-developers)** &middot; **[Credits](#credits)**
 
 ---
 
 ## Features
 
-### Native item delivery
-Progression items play the game's own item-get scene the moment they arrive: in the field, in shrines, in Divine
-Beasts. Heart Containers play their gauge scene. Filler and useful items arrive quietly, in the game's pickup feed and the chat box. A check that holds one of
-your own items shows that item, with its own name, words and picture; one that holds another player's (or a trap) shows the
-**Archipelago Item**, which leaves the pouch on its own right after. A chest or a Korok that isn't a check in your seed gives
-what it does in the base game, with its own name and picture (Savage Wind learns which ones when you first connect). The mod's own words (popups, banners, shops, quests) are in
-French with the game in French, in English with every other language.
+### Every check on the map
+Each check left has its icon on the game's map: bright when you can get it now, dimmed when you can't yet, ringed in gold
+when it has been hinted. Point at one to see what it is and what it still needs, with a picture of the place for Korok
+Seeds. The legend counts each kind and hides it at a click, and the mini-map shows the checks in logic around Link.
 
-<img src="docs/images/item-scenes.jpg" alt="Link in the field, then the Paraglider arriving with its item-get scene" width="100%">
+<img src="docs/images/map-tracker.jpg" alt="The map with its checks, the legend's counts, and a Korok Seed that needs Stasis with its picture" width="100%">
 
-### Chat
-What the room says shows at the bottom left, in the game's own font: your items, your friends' checks, chat, hints.
-Press **Enter** out in the world to open the chat: scroll the log with the mouse wheel or PgUp / PgDn, type to
-talk to everyone, or ask for a hint with `!hint <item>`. **Esc** closes it.
+### A panel and pages in the game
+The panel at the top right keeps your checks, how many are in logic and your goal in sight (small, full or off). **F1 &rsaquo;
+Archipelago** has the rest: progress by kind of check, the key items you have and where the others are, the regions, the
+hints, and a search through every check of your world.
 
-### Map tracker
-Open the map while connected and every check you still have to get has an icon on it: shrines, Korok seeds, chests,
-shops, quests, towers, minigames, bosses and named places. The ones in logic, that you can get now, are bright; the rest are dimmed under
-them and light up as the items they need come (the paraglider, the runes, a region's map with the region lock...).
-A check's icon goes away as soon as it is sent. Point at an icon, with the mouse or the controller's map cursor, to
-see the check and what it still needs ("Needs: Magnesis", "the Camera", "441 Korok Seeds (120 so far)"); click it to
-keep that up, click elsewhere to let it go. Korok Seeds show a **picture of where the seed is**, too. The map reads
-the very same rules as the randomizer, so what it calls in logic is what the seed expects. The icons are made from
-your own game files at **Set up** (`tools/map_icons.py`); without them the tracker shows coloured dots. The checks in
-logic show on the minimap too, around Link as you play.
+<img src="docs/images/menu.jpg" alt="The Archipelago page of the menu" width="100%">
 
-<img src="docs/images/map-tracker.jpg" alt="The map without Magnesis, its checks dimmed; with all four runes, bright; and a check's details: what it needs" width="100%">
+### Items arrive as the game gives them
+Key items play the game's item scene the moment they come, in the field, in a shrine or in a Divine Beast; the rest is told
+at the bottom left. You choose which items stop Link and which messages show. A check that holds one of your own items
+shows that item; one that holds another player's shows the **Archipelago Item**. Whatever isn't a check in your seed
+gives what it does in the base game.
 
-### The multiworld in your Adventure Log
-Two quests of the game's own start once you connect, at **Multiworld: _your slot_**. **Archipelago Goal** (Main
-Quests) shows what your goal needs and how far along you are: champion powers ticked off as they arrive, the Master
-Sword and the shrines cleared if they're needed, and your checks. **Archipelago Hints** (Side Quests) lists every hint about your items and your
-world, newest first, the moment it's found or bought.
-
-<img src="docs/images/quest-log.jpg" alt="The Archipelago Goal banner, the Goal page and the Hints page of the Adventure Log" width="100%">
-
-### Progressive runes and champions
-Remote Bomb, Stasis and the Sheikah Sensor come in two steps (the second is the **+**), Magnesis and Cryonis in
-one. The four champion abilities are progressive too, with the Champions' Ballad **+**. The Great Plateau's rune
-terminals and Purah's upgrades are checks of their own.
-
-<img src="docs/images/runes.jpg" alt="Remote Bomb, then Remote Bomb +, then Stasis + arriving" width="100%">
-
-### Shop sanity
-About 450 shop slots across Hyrule: town stores, armor shops, traveling merchants, Beedle at every stable, Kilton,
-the tech labs. Each slot sells the item it holds when it's one of yours, else an **Archipelago Item**, at the price of
-what it replaces; buy it and its check goes out, and the shop sells its own good again. Pick which kinds count with `shop_types` (town shops, Beedle, traveling
-merchants, Kilton and the tech labs); traveling merchants, who come and go, are off by default. A slot that isn't a
-check sells its own good from the start.
-
-<img src="docs/images/shop.jpg" alt="Archipelago Items for sale in Kakariko and from Giro, a traveling merchant" width="100%">
+<img src="docs/images/item-scenes.jpg" alt="Link in the field, then the Paraglider arriving with its item scene" width="100%">
 
 ### Region lock
-Hyrule opens region by region from the Great Plateau, one Sheikah Tower region per **Map** item. Walk into a region
-whose Map you don't have and the fog thickens, then everything whites out and Link is back where he last stood clear
-of it, like the Lost Woods.
+Hyrule opens region by region from the Great Plateau, one **Map** item for each Sheikah Tower's region. Walk into a region
+that is still locked and the fog thickens, whites everything out, and Link is back where he came from.
 
-<img src="docs/images/region-lock.jpg" alt="Link walks into a locked region, fog rises, it whites out, and he is back outside" width="100%">
+<img src="docs/images/region-lock.jpg" alt="Link walks into a locked region, the fog rises, it whites out, and he is back outside" width="100%">
 
 ### Traps that change Hyrule
-Traps are announced by the game's own banner. A **Fog** or **Darkness Trap** changes all of Hyrule's
-light for two minutes; **Heat** and **Cold** make the air scorching or freezing for one (dress for it); a
-**Fire Trap** sets the air itself alight. Then there's weather (Thunderstorm, Blizzard, Downpour, Midnight), the
-game's own bans (No Warping, No Saving, Hunger), Ouch, Rupee Drain and Warp.
+Fog, darkness, heat, cold, fire, storms, a hunger ban, no warping, no saving, a thief in your pouch, a warp to a random
+stable, or a Blood Moon that brings every monster back. The game's own banner announces each one.
 
 <img src="docs/images/traps-world.jpg" alt="The Fire, Fog, Darkness and Cold Traps" width="100%">
 
-### Blood Moons and thieves
-A **Blood Moon Trap** is the game's own Blood Moon: the clock runs to midnight, the red moon rises, and every monster
-you've slain comes back. A **Thief Trap** goes through your pouch and takes a weapon, bow or shield you aren't holding.
+### Goals and hints in the Adventure Log
+Two quests start once you connect: **Archipelago Goal** says what your seed asks for and how far along you are,
+**Archipelago Hints** lists every hint about your items and your world, newest first.
 
-<img src="docs/images/traps-bloodmoon.jpg" alt="The Blood Moon Trap's banner, the red moon rising, its scene, and the Thief Trap" width="100%">
+<img src="docs/images/quest-log.jpg" alt="The Archipelago Goal banner, the Goal page and the Hints page of the Adventure Log" width="100%">
 
-### Everything that was vanilla is in the pool
-The runes and the Paraglider (you leave the plateau when it arrives; or keep them where the game gives them),
-the small keys of the 13 shrines with a locked door (optional), the Thunder Helm, Hestu's Maracas, the Gerudo Set, Master
-Cycle Zero (with the DLC), the
-**Progressive Master Sword** (4 with the DLC: the sword, then each Trial of the Sword's power), Hestu's Weapon / Bow /
-Shield Slots, the minigame prizes, horse gear and more.
-
-<img src="docs/images/helm.jpg" alt="The Thunder Helm and a bridle arriving" width="100%">
-
-**Also:** DeathLink, TrapLink, RingLink, and "ARCHIPELAGO" under the logo
-on the title and loading screens.
+### And also
+- **Five goals**: Calamity Ganon, the four Divine Beasts, a Triforce Hunt, shrines or memories, each with extra
+  requirements if you want them (champion powers, the Master Sword, Divine Beasts, shrines).
+- **Shops**: each slot can sell an item of the multiworld, and the game can say which one and whose it is.
+- **Progressive items**: Remote Bomb, Stasis, the Sheikah Sensor and the champion powers come in steps; with the DLC the
+  Master Sword does too.
+- **Chat**: **Enter** opens it in the world. Talk to the room, or ask for a hint with `!hint <item>`.
+- **DeathLink** (every death, or one in so many), **TrapLink** and **RingLink** (rupees).
+- **Seed guard**: a save played in another seed is never used by mistake.
+- **Names in your language**: items and checks are called what the game calls them. The mod's own words are in French and
+  English.
+- **Logic made for the game**: each chest and Korok Seed asks for what it really takes, and the map follows the same rules
+  as the randomizer.
 
 ---
 
-## What you need
+## Install
+
+You need:
 
 | | |
 |---|---|
-| **Game** | Your own dump of *Breath of the Wild* **1.9.0** for Switch (the Champions' Ballad is optional) |
-| **Savage Wind Recomp** | The normal release (**0.7.0-beta.1** or newer), with your game files set up in it. Each new Savage Wind release gets its Archipelago build automatically, usually within a day |
-| **Archipelago** | **0.6.8** or later, to generate seeds and host |
-| **Python** | Only to install by hand: 3.12 with `oead`, `evfl` and `Pillow` |
+| **The game** | Your own dump of *Breath of the Wild* **1.9.0** for Switch. The DLC is optional |
+| **Savage Wind** | Version **0.7.1-beta.1**, already set up with your game files and able to start. The mod isn't ready for 0.7.2 |
+| **Archipelago** | [0.6.8 or later](https://github.com/ArchipelagoMW/Archipelago/releases), to generate and host. Not needed to join someone else's room |
+| **Python** | 3.11 or 3.12, used once to build the changed game files |
 
 > [!IMPORTANT]
-> This repository contains **no Nintendo files**. The overlay (changed game files) is built on your machine from your
-> own dump: it is yours alone, never share it. The Korok pictures are [Zelda Dungeon](https://www.zeldadungeon.net)'s
-> screenshots: the launcher fetches them onto your machine at **Set up** (about 35 MB, once), they're not shipped here.
+> This repository contains **no Nintendo files**. The changed game files (`ap_overlay`) are made on your computer from
+> your own dump. **Never share that folder.**
 
----
+Below, `<Savage Wind>` is the folder that holds `savagewind.exe`.
 
-## Install with the launcher
+**1. The game's program.** If this repository's [Releases](../../releases) have a `savagewind-ap-0.7.1-beta.1.exe`, take it.
+Otherwise [build it](#building-savagewindexe). Rename `<Savage Wind>/savagewind.exe` to `savagewind.stock.exe` to keep it,
+and put the new one in its place, named `savagewind.exe`.
 
-<img src="docs/images/launcher.jpg" alt="The launcher: the Divine Beasts freed, the Shrine of Resurrection ready to play" width="100%">
+**2. The changed game files.** Download this repository (**Code &rsaquo; Download ZIP**) and unzip it. In its folder, with
+Savage Wind closed:
 
-The launcher is the Sheikah Slate's map: every setup step is a landmark where it really is in Hyrule. Click one to
-see its step.
+```sh
+py -m venv .venv
+.venv\Scripts\python -m pip install -r tools/requirements.txt
+.venv\Scripts\python tools/build_overlay.py "<Savage Wind>"
+```
 
-**MAKE SURE YOU SETUP SAVAGE WIND NORMALLY BEFORE HAND!**
+It takes a few minutes, makes `<Savage Wind>/ap_overlay` and downloads the Korok pictures (about 35 MB).
 
-1. Download **`BotW.AP.Launcher.exe`** from the [latest release](../../releases/latest).
-2. Start it, click **Vah Ruta** and choose your **Savage Wind folder** (the one with `savagewind.exe`). Click the
-   **Master Sword** to choose your **Archipelago** folder too, if you want the world installed.
-3. Press **Set up**. The map flies to each Divine Beast in turn, and it fills with Sheikah blue while its part runs:
-   - **Vah Rudania** puts the Archipelago build of Savage Wind in place (your original stays as `savagewind.stock.exe`),
-   - **Vah Medoh** builds the overlay from your own game files and fetches the Korok pictures (a few minutes),
-   - **Vah Naboris** turns it on in `launch-flags.txt`,
-   - the **Master Sword** installs `botwsw.apworld` into Archipelago.
-4. When all four beasts are free, the **Shrine of Resurrection** lights up. Fill in the server, slot name
-   and password, pick your links and press **Play**.
-5. Once you're in-game go to Options -> Archipelago -> Connect
+**3. Turn them on.** Add this line to `<Savage Wind>/launch-flags.txt` (make the file if there is none):
 
-### Updating Savage Wind
+```
+SAVAGEWIND_ROMFS_OVERLAY=ap_overlay
+```
 
-When Savage Wind has a new release, **Vah Ruta** says so: click it and press **Update Savage Wind**. The launcher
-first gets the Archipelago build for the new version (a [GitHub workflow](.github/workflows/savagewind-ap.yml)
-builds one for every Savage Wind release from Savage Wind's own source and this repository's patch), then runs
-Savage Wind's own updater (checked and signed, undone if anything goes wrong). Savage Wind then opens its
-Configuration window and builds the new version's game code from your files: close it when it's done, and the
-launcher puts the Archipelago build of the new version in place. If the Archipelago build of a new version isn't out
-yet, Savage Wind is left as it is.
+**4. The Archipelago world**, for whoever generates the seed: double-click [`botwsw.apworld`](botwsw.apworld), or copy it
+into Archipelago's `custom_worlds` folder.
 
-To undo it, click Vah Rudania and **Restore the original Savage Wind**: your own `savagewind.exe` comes back and the
-overlay is turned off. The launcher contains no game files: its look (BotW's font, logo, map and the Divine Beasts'
-map icons) is read from your own dump when it opens.
+To check: start the game. "ARCHIPELAGO" is under the logo on the title screen, and **F1** has an **Archipelago** page.
 
----
-
-## Install by hand
-
-1. **Savage Wind with the patch.** In a [Savage Wind](https://github.com/Revivedx/SavageWindRecomp) checkout at the
-   tag of the release you play (made against `v0.7.1-beta.1`; `--3way` carries it to newer ones), from an MSYS2
-   UCRT64 shell (Savage Wind's own build tools, plus `pacman -S mingw-w64-ucrt-x86_64-nlohmann-json` for the client):
-   ```sh
-   git apply --3way savagewind-archipelago.patch
-   make -j8 B=build/ap RELEASE=1 PGO=use LTO=thin build/ap/savagewind.exe
-   ```
-   and put `build/ap/savagewind.exe` over the one in your Savage Wind folder (keep the original). `RELEASE=1`, PGO
-   and ThinLTO are how Savage Wind's own release is built: no console window, and the release's speed.
-
-2. **The apworld.** Copy [`botwsw.apworld`](botwsw.apworld) into Archipelago's `custom_worlds` folder.
-
-3. **The overlay**, built once from your own game files:
-   ```sh
-   python -m venv .venv
-   .venv/Scripts/python -m pip install oead evfl Pillow
-   python -I tools/build_overlay.py "<your Savage Wind folder>"
-   ```
-   (it also fetches the Korok pictures into `<your Savage Wind folder>/ap_pictures`)
-   and add this line to `launch-flags.txt` next to `savagewind.exe`:
-   ```
-   SAVAGEWIND_ROMFS_OVERLAY=<your Savage Wind folder>/ap_overlay
-   ```
+**Updating the mod:** do steps 1, 2 and 4 again with the new version. **Updating Savage Wind** puts its own program back,
+so wait until the mod is ready for the new version. **Removing the mod:** put `savagewind.stock.exe` back under its name
+and take the line out of `launch-flags.txt`.
 
 ---
 
 ## Play
 
-1. Generate a seed with a YAML for **Breath of the Wild Savage Wind** (see [Options](#options)) and host it.
-2. Start a **new game**.
-3. **Options &rsaquo; Archipelago** (title screen, or pause menu &rsaquo; System &rsaquo; Options): enter the server,
-   slot name and password, turn on the links you want, and press **Connect**.
-4. Play. Checks go out the moment they happen; items arrive with their scenes. **Enter** opens the chat.
+1. **Make your YAML** with [`docs/generateur-yaml.html`](docs/generateur-yaml.html) (a page to open in your browser, in
+   French: it counts your checks as you choose) or with Archipelago's own **Options Creator**.
+2. **Generate and host** the seed with Archipelago, as for any other game.
+3. **Connect**: in the game, **F1 &rsaquo; Archipelago**, fill in the server, the slot name and the password, then
+   **Connect**. With Archipelago installed, its Launcher's **Breath of the Wild Savage Wind** button starts the game, and a
+   click on your slot in the room's page starts it already in that room.
+4. **Start a new game.** Each seed needs its own.
 
-The full guide is in [`worlds/botw/docs/setup_en.md`](worlds/botw/docs/setup_en.md).
+Link can't leave the Great Plateau before the Paraglider arrives. By default it is somewhere a player can reach early.
 
 ---
 
 ## Options
 
-| Option | Default | Checks it adds | What it does |
-|---|:---:|---|---|
-| `goal` | calamity_ganon | — | `calamity_ganon`: defeat Calamity Ganon; `divine_beasts`: freeing all four Divine Beasts wins |
-| `goal_shrines` | 0 | — | The goal also needs this many of the 120 shrines cleared |
-| `required_champion_powers` | 4 | — | Champion abilities needed for defeating Calamity Ganon to count as your goal |
-| `goal_needs_master_sword` | off | — | The goal also needs the Master Sword |
-| `goal_needs_divine_beasts` | off | — | The goal also needs all four Divine Beasts freed; the sanctum stays sealed until it's met |
-| `master_sword_hearts` | 10 | — | Heart Containers logic expects before pulling the Master Sword |
-| `koroks` | on | 900 | The 900 Korok Seeds are checks |
-| `chests` | on | 1,188 (+4 DLC, +117 Master Mode) | Overworld chests are checks |
-| `shrine_chests` | on | 174 (+18 DLC) | Chests inside shrines are checks |
-| `divine_beast_chests` | on | 35 | Chests inside the Divine Beasts are checks |
-| `towers` | on | 15 | Activating each Sheikah Tower is a check |
-| `memories` | on | 13 | Each memory remembered at its place is a check |
-| `quests` | on | 142 (+11 DLC) | Main, shrine and side quests are checks |
-| `minigames` | off | 17 (+1 DLC) | Races, archery, Snowling bowling... are checks |
-| `hestu` | on | 36 | Hestu's 35 pouch upgrades and his gift are checks (slots become items) |
-| `dlc` | off | +16 shrines, +18 shrine chests, +11 quests, +1 minigame, +4 chests (and more with the options below) | Champions' Ballad checks, the champions' **+** and 4 Master Swords (needs DLC 2) |
-| `master_mode` | off | +117 chests (+4 Compendium entries) | The 117 chests that only exist in Master Mode are checks |
-| `shop_sanity` | off | 323 with the default types (all four: 450) | Shop slots are checks: the kinds in `shop_types` |
-| `shop_types` | Town Shops, Beedle, Kilton and Tech Labs | Town Shops 221, Beedle 79, Traveling Merchants 127, Kilton and Tech Labs 23 | Which shops count with `shop_sanity`: `Town Shops`, `Beedle`, `Traveling Merchants`, `Kilton and Tech Labs` |
-| `rune_logic` | precise | — | `precise`: each overworld chest and Korok Seed needs what it really takes; `strict`: off the Great Plateau they all need all four runes |
-| `compendium` | off | 384 (+4 DLC, +4 Master Mode) | Each Hyrule Compendium photo is a check (384; 4 more with DLC, 4 with Master Mode); needs the Camera in logic |
-| `boss_sanity` | off | 84 (+2 DLC) | Each overworld Hinox, Stalnox, Talus and Molduga defeated is a check (84, 2 more with DLC) |
-| `location_sanity` | off | 303 (+16 DLC) | Discovering each named place on the map is a check (303, 16 more with DLC) |
-| `region_lock` | off | — | Hyrule opens region by region with 14 Map items |
-| `randomize_small_keys` | off | +13 (their chests; 1 is DLC) | The small keys of the 13 shrines with a locked door are items; off: their chest gives the key |
-| `randomize_runes_paraglider` | on | — | The runes and the Paraglider are items; off: each plateau shrine gives its rune and the old man the Paraglider |
-| `trap_percentage` | 5 | — | Share of filler that is a trap |
+With the defaults a seed has **2,602** checks. The presets are a good start: **Short** (536 checks), **Medium** (1,053),
+**Region by Region**, **Triforce Hunt**, **Shrine Rush** and **Everything** (3,959).
 
-Always checks: the 120 shrines, 4 rune terminals, 3 rune upgrades and 4 Divine Beasts (131). With the defaults a
-seed has **2,635** checks; with everything on, **4,136**.
+| Checks | Default | How many |
+|---|:---:|---|
+| Shrines, rune terminals, rune upgrades, Divine Beasts | always | 131 |
+| `koroks` | 100 % | 900, or any share of them |
+| `chests` (overworld) | 100 % | 1,166, or any share of them |
+| `shrine_chests` | on | 174 |
+| `divine_beast_chests` | on | 35 |
+| `towers` | on | 15 |
+| `memories` | on | 13 |
+| `quests` | on | 132 |
+| `hestu` (his pouch upgrades) | on | 36 |
+| `minigames` | off | 17 |
+| `shop_sanity`, by `shop_types` | off | 331: town shops 134, Beedle 79, traveling merchants 95, Kilton and the tech lab 23 |
+| `compendium` (photos) | off | 384 |
+| `boss_sanity` (Hinox, Stalnox, Talus, Molduga) | off | 84 |
+| `location_sanity` (named places) | off | 303 |
+| `randomize_small_keys` | off | 12 more shrine chests |
+| `dlc`, `master_mode` | off | what each of them adds to the kinds above |
+
+| World | Default | What it does |
+|---|:---:|---|
+| `goal` | `calamity_ganon` | or `divine_beasts`, `triforce_hunt`, `shrines`, `memories` |
+| `required_champion_powers` | 4 | How many champion powers the goal needs |
+| `goal_shrines`, `goal_needs_master_sword`, `goal_needs_divine_beasts` | none | What else the goal needs |
+| `triforce_shards_required`, `triforce_shards_extra` | 20, 50 % | The Triforce Hunt's shards, and how many more there are |
+| `region_lock`, `starting_regions` | off, 1 | Hyrule opens region by region; how many are open from the start |
+| `randomize_runes_paraglider` | on | The runes and the Paraglider are items |
+| `early_paraglider` | `early` | Where the Paraglider can be: `anywhere`, `early`, `early_own_world` |
+| `rune_logic` | `precise` | `strict`: off the plateau, every chest and Korok Seed expects all four runes |
+| `master_sword_hearts` | 10 | Heart Containers logic expects for the Master Sword |
+| `korok_seeds_per_item` | 1 | How many seeds each Korok Seed item gives: more leaves room for other items |
+| `filler_weights` | | What the filler is made of |
+| `trap_percentage`, `trap_weights` | 5 % | How much of the filler is traps, and which ones |
 
 ```yaml
 name: Link
 game: Breath of the Wild Savage Wind
 Breath of the Wild Savage Wind:
-  dlc: true
-  shop_sanity: true
+  koroks: 25
+  chests: 50
   region_lock: true
+  starting_regions: 3
 ```
 
 ---
 
-## Building from source
+## For developers
 
 | Path | What it is |
 |---|---|
-| [`worlds/botw/`](worlds/botw) | The Archipelago world: items, options, logic, location data |
-| [`tools/`](tools) | Builds the location data, the logic and the overlay from your own game files |
-| [`savagewind-archipelago.patch`](savagewind-archipelago.patch) | Savage Wind changes: the built-in client, item scenes, shops, region lock |
-| [`.github/workflows/savagewind-ap.yml`](.github/workflows/savagewind-ap.yml) | Builds the patched `savagewind.exe` for every new Savage Wind release, for the launcher's update |
-| [`launcher/`](launcher) | The launcher: setup logic, its window, and the PyInstaller build |
-| [`build.py`](build.py) | Zips `worlds/botw` into `botwsw.apworld` |
+| [`worlds/botw/`](worlds/botw) | The Archipelago world: items, options, locations, logic, tests |
+| [`tools/`](tools) | Makes the location data and the overlay from your own game files |
+| [`savagewind-archipelago.patch`](savagewind-archipelago.patch) | The changes to Savage Wind: client, tracker, item scenes, shops, region lock |
+| [`build.py`](build.py) | Makes `botwsw.apworld` from `worlds/botw` |
+
+### Building savagewind.exe
+
+In an [MSYS2](https://www.msys2.org) **UCRT64** shell, in a folder whose path has no spaces:
 
 ```sh
-.venv/Scripts/python -I tools/extract.py "<your Savage Wind folder>/extracted"   # location data
-python build.py                                                                  # botwsw.apworld
+pacman -S --needed make git mingw-w64-ucrt-x86_64-{clang,lld,llvm,sdl3,ffmpeg,vulkan-headers,vulkan-loader,shaderc,spirv-tools,pkgconf,nasm,nlohmann-json}
+git clone --branch v0.7.1-beta.1 https://github.com/Revivedx/SavageWindRecomp.git
+cd SavageWindRecomp
+git apply --whitespace=nowarn "<this repository>/savagewind-archipelago.patch"
+make -j8 B=build/ap RELEASE=1 PGO=use LTO=thin build/ap/savagewind.exe
 ```
 
-To build the launcher, put your patched `savagewind.exe` (with a `savagewind.exe.sha256` holding its SHA-256) and
-`botwsw.apworld` in `launcher/payload`, then:
+The program is `build/ap/savagewind.exe`. It holds no game files.
+
+### The world and its data
 
 ```sh
-.venv/Scripts/python -m pip install pyinstaller
-.venv/Scripts/python launcher/build_launcher.py                                 # dist/BotW AP Launcher.exe
+.venv\Scripts\python tools/extract.py "<Savage Wind>/extracted"   # worlds/botw/data
+.venv\Scripts\python build.py                                     # botwsw.apworld
 ```
 
 ---
 
-## Notes
+## Credits
 
-- Logic is open-world, like the game: off the Great Plateau you need the Paraglider; each check then needs what it
-  really takes (a rune, bombs, the Flamebreaker Set on Death Mountain, the Gerudo Set to get into Gerudo Town...),
-  from [EIdras's logic](https://github.com/EIdras/BOTW-Archipelago), [Zelda Dungeon](https://www.zeldadungeon.net)'s
-  how-to for every Korok Seed and wiki page for every quest, [Zelda Maps](https://zeldamaps.com/?game=BotW) and the
-  game's own data (buried chests need Magnesis, chests and Korok Seeds behind a cracked wall need bombs), checked
-  against [IGN](https://www.ign.com/wikis/the-legend-of-zelda-breath-of-the-wild/Korok_Seed_Locations)'s Korok guide.
-  Each plateau shrine needs its own rune. With `rune_logic: strict` every overworld chest and Korok Seed off the plateau
-  needs all four runes instead.
-- A check you turn off works as in the base game: a chest gives what it held (rupees, weapons, ores, arrows) and a
-  shop slot sells its own good.
-- The Camera comes back at Locked Mementos whatever that check holds; memories, photo quests and the shrines they
-  raise (Kah Yah, Shoqa Tatone) wait on it. Vah Naboris needs the Thunder Helm.
-- Filler is spread over about 250 materials, weapons, rupees and arrows, so no one item piles up.
-- A weapon that arrives with a full pouch waits, and lands as soon as you free a slot; the Master Sword too.
-- What waits on a Divine Beast in the game waits on it in logic too: the Champions' Ballad on all four, Dagah Keek and
-  Zora's Domain's quests on Vah Ruta, Rito Village's on Vah Medoh, and so on. Zora Armor is needed for the waterfalls
-  (Dagah Keek, Mah Eliya, Diving is Beauty!), and the Master Sword needs at least 10 Heart Containers, as in the game.
-- Three chests nobody can open (Hateno Village's in front of the inn, Rassla Lake's, Aris Beach's in the sea) are never
-  checks.
-- Thanks to Eldras [BOTW-Archipelago](https://github.com/EIdras/BOTW-Archipelago) for the Region Lock and Poptracker ideas.
-- This is a fan project, not affiliated with or endorsed by Nintendo. *The Legend of Zelda* is a trademark of Nintendo.
+- [BOTWArchipelago](https://github.com/Boi-027/BOTWArchipelago) by Boi-027, the mod this one is a rework of.
+- [Savage Wind](https://github.com/Revivedx/SavageWindRecomp) by Revivedx and its contributors.
+- [Archipelago](https://archipelago.gg) and its logo (MIT License).
+- [EIdras's BOTW-Archipelago](https://github.com/EIdras/BOTW-Archipelago) for its logic and the region lock idea.
+- [Zelda Dungeon](https://www.zeldadungeon.net) for the Korok pictures and guides, [Map Genie](https://mapgenie.io),
+  [Zelda Maps](https://zeldamaps.com/?game=BotW) and [IGN](https://www.ign.com/wikis/the-legend-of-zelda-breath-of-the-wild)
+  for what each check takes.
 
-<div align="center">
-
-Made with [Archipelago](https://archipelago.gg) &middot; MIT License
-
-</div>
+A fan project under the [MIT License](LICENSE), not affiliated with or endorsed by Nintendo. *The Legend of Zelda* is a
+trademark of Nintendo.

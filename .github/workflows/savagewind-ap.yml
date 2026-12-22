@@ -1,20 +1,16 @@
-# The Archipelago build of Savage Wind, kept in step with Savage Wind's releases. Every day (or for the version asked
-# for), the newest Savage Wind release without one here gets it: savagewind-archipelago.patch applied to that release's
-# source, savagewind.exe built as Savage Wind's own release is (MSYS2 UCRT64, RELEASE=1: no console window, PGO +
-# ThinLTO), checked to load only the DLLs the stock savagewind.exe of that release loads, and put on a release here as
-# savagewind-ap-<version>.exe with its .sha256 - where the launcher's "Update Savage Wind" looks for it.
-# No game code and no Nintendo data: the same `make` a Windows player runs.
+# The Archipelago build of Savage Wind, by hand (Actions > Savage Wind build > Run workflow): savagewind-archipelago.patch
+# applied to a Savage Wind release's source, savagewind.exe built as that release is (MSYS2 UCRT64, RELEASE=1: no console
+# window, PGO + ThinLTO), checked to load only the DLLs the release's own loads, and put on a release here as
+# savagewind-ap-<version>.exe with its .sha256. No game code and no Nintendo data: the same `make` a Windows player runs.
 name: Savage Wind build
 
 on:
-  schedule:
-    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       version:
-        description: "Savage Wind version, e.g. 0.6.0-alpha.6 (empty: the newest release)"
+        description: "Savage Wind version (empty: the newest release)"
         required: false
-        default: ""
+        default: "0.7.1-beta.1"  # (the one the patch is made for)
 
 permissions:
   contents: write
@@ -117,8 +113,8 @@ jobs:
           (Get-FileHash $name -Algorithm SHA256).Hash.ToLower() | Out-File -Encoding ascii -NoNewline "$name.sha256"
           $tag = "savagewind-$env:V"
           $notes = "The Archipelago build of Savage Wind $env:V (savagewind.exe), made from Savage Wind's own source " +
-                   "with savagewind-archipelago.patch. The launcher installs it: open it and press Update Savage Wind " +
-                   "or Set up. Not for any other Savage Wind version."
+                   "with savagewind-archipelago.patch. Put it in Savage Wind's folder as savagewind.exe (README.md, " +
+                   "Install). Not for any other Savage Wind version."
           gh release view $tag -R $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag -R $env:GITHUB_REPOSITORY --prerelease --title "Savage Wind $env:V - Archipelago build" --notes $notes

@@ -406,7 +406,7 @@ class BotWWorld(World):
         o, on = self.options, {l["name"] for l in self.checks}
         return {
             "version": ".".join(map(str, self.world_version)),
-            # the options, for trackers (tools/poptracker.py, Universal Tracker) and the game's own (runtime/ui/ap_*.mm)
+            # the options, for trackers (Universal Tracker) and the game's own (runtime/ui/ap_*.mm)
             "options": {k: dict(v) if isinstance(v, dict) else v for k, v in o.as_dict(*OWN_OPTIONS).items()},
             "goal": o.goal.value, "goals": self._goals(), "goal_flag": GOAL_FLAG,
             "region_lock": bool(o.region_lock), "rune_logic": o.rune_logic.value,

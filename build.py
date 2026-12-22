@@ -16,7 +16,7 @@ LEFT_OUT = {"__pycache__", "test"}
 
 
 def version():
-    """the mod's version: everything (launcher, tools, PopTracker pack) reads it here"""
+    """the mod's version: the tools read it here too"""
     return json.loads((WORLD / "archipelago.json").read_text(encoding="utf8"))["world_version"]
 
 

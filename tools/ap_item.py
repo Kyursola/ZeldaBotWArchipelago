@@ -13,8 +13,7 @@ NAME, LIKE = "Item_AP_00", "Item_Ore_J"
 TEXT = {"Name": "Archipelago Item",
         "Desc": "Something found for the multiworld. Whoever it\nbelongs to - you or another player - Archipelago\nis sending it on its way."}
 _HERE = os.path.dirname(os.path.abspath(__file__))
-LOGO = next(p for p in (os.path.join(_HERE, "..", *d, "archipelago.png") for d in (("launcher", "payload"), ("payload",)))
-            if os.path.exists(p))  # (from source, in the launcher)
+LOGO = os.path.join(_HERE, "archipelago.png")
 
 
 def named(ov, raw, like, name):

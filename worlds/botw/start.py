@@ -1,5 +1,5 @@
-"""Starts Savage Wind, in a room: for Archipelago's launcher (its button, and the links of a room's page) and the mod's
-own (launcher/). The game has its own client, which joins the room savagewind.ini names as the game starts.
+"""Starts Savage Wind, in a room: for Archipelago's Launcher (its button, and the links of a room's page). The game has its
+own client, which joins the room savagewind.ini names as the game starts.
 Plain Python, no Archipelago import."""
 import os
 import subprocess

@@ -25,7 +25,7 @@ import title_screen
 from overlay import Overlay
 from world import version
 
-FOLDER, STAMP = "ap_overlay", ".launcher-version"  # (the version it was made by: the launcher's to read)
+FOLDER, STAMP = "ap_overlay", ".version"  # (the version it was made by)
 STEPS = [  # (each has a main(ov); in this order: one changes what those before it made)
     (title_screen, "the title and loading screens"),
     (ap_item, "the Archipelago Item"),
