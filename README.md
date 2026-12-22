@@ -134,8 +134,8 @@ and take the line out of `launch-flags.txt`.
 
 ## Play
 
-1. **Make your YAML** with [`docs/generateur-yaml.html`](docs/generateur-yaml.html) (a page to open in your browser, in
-   French: it counts your checks as you choose) or with Archipelago's own **Options Creator**.
+1. **Make your YAML** with [`docs/generateur-yaml.html`](docs/generateur-yaml.html) (a page to open in your
+   browser, in English or French: it counts your checks as you choose) or with Archipelago's own **Options Creator**.
 2. **Generate and host** the seed with Archipelago, as for any other game.
 3. **Connect**: in the game, **F1 &rsaquo; Archipelago**, fill in the server, the slot name and the password, then
    **Connect**. With Archipelago installed, its Launcher's **Breath of the Wild Savage Wind** button starts the game, and a
