@@ -134,8 +134,9 @@ and take the line out of `launch-flags.txt`.
 
 ## Play
 
-1. **Make your YAML** with [`docs/generateur-yaml.html`](docs/generateur-yaml.html) (a page to open in your
-   browser, in English or French: it counts your checks as you choose) or with Archipelago's own **Options Creator**.
+1. **Make your YAML** on [kyursola.github.io](https://kyursola.github.io) (in English or French: it counts your checks as
+   you choose; [`docs/generateur-yaml.html`](docs/generateur-yaml.html) is the same page, to use offline) or with
+   Archipelago's own **Options Creator**.
 2. **Generate and host** the seed with Archipelago, as for any other game.
 3. **Connect**: in the game, **F1 &rsaquo; Archipelago**, fill in the server, the slot name and the password, then
    **Connect**. With Archipelago installed, its Launcher's **Breath of the Wild Savage Wind** button starts the game, and a
@@ -239,6 +240,8 @@ The program is `build/ap/savagewind.exe`. It holds no game files.
 - [Zelda Dungeon](https://www.zeldadungeon.net) for the Korok pictures and guides, [Map Genie](https://mapgenie.io),
   [Zelda Maps](https://zeldamaps.com/?game=BotW) and [IGN](https://www.ign.com/wikis/the-legend-of-zelda-breath-of-the-wild)
   for what each check takes.
+- [Zelda BOTW UI Kit](https://www.figma.com/community/file/965825767811358609) by Hunter Paramore (CC BY 4.0) and
+  [Hylia Serif](https://artsyomni.com/hyliaserif) by Omni Jacala, for the look of the YAML page.
 
 A fan project under the [MIT License](LICENSE), not affiliated with or endorsed by Nintendo. *The Legend of Zelda* is a
 trademark of Nintendo.

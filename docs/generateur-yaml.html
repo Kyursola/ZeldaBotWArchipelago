@@ -3,150 +3,229 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <title>YAML generator - Breath of the Wild (Savage Wind) for Archipelago</title>
 <!--
-  Makes the player YAML of the "Breath of the Wild Savage Wind" world. One file, no network: open it in a browser.
+  Makes the player YAML of the "Breath of the Wild Savage Wind" world. No network: open it in a browser, with the img and
+  fonts folders beside it (without them it still works, only plainer).
   In English; the switch at the top, or #fr at the end of the address, puts it in French.
   The options and their defaults are worlds/botw/options.py's; the check counts come from worlds/botw/data/locations.json
   (0.9.0), filtered the way BotWWorld does (DLC, Master Mode, small keys, shop types; the slots nobody can buy left out).
   When an option is added or a count changes there, change GROUPS, SECTIONS and TEXT below too.
+
+  Looks: the Zelda BOTW UI Kit by Hunter Paramore, CC BY 4.0 (https://www.figma.com/community/file/965825767811358609),
+  adapted to this page. Fonts: Hylia Serif by Omni Jacala (https://artsyomni.com/hyliaserif), Roboto (SIL Open Font License).
 -->
 <style>
+  @font-face { font-family: "Hylia Serif"; src: url("fonts/HyliaSerif.ttf") format("truetype"); font-display: swap; }
+  @font-face { font-family: Roboto; src: url("fonts/Roboto.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+  @font-face { font-family: Roboto; src: url("fonts/Roboto-Italic.woff2") format("woff2"); font-weight: 400 700; font-style: italic; font-display: swap; }
+
+  /* The kit's colours. Tan: the interface. Blue: what is on, or can be used. Yellow: a number of checks, nothing else. */
   :root {
-    --ground: #eef3f1; --sheet: #ffffff; --ink: #17323a; --soft: #536b72; --line: #d2dedb; --edge: #9db1b1;
-    --slate: #08749a; --on-slate: #ffffff; --tint: #dcedf2; --amber: #d07a1f; --warn: #9a4d00;
-    --display: Bahnschrift, "DIN Alternate", "Avenir Next", "Segoe UI", sans-serif;
-    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --tan: #e2ded3; --ink: #e9e1d1; --soft: rgba(233, 225, 209, .74); --line: rgba(226, 222, 211, .3);
+    --blue: #3cd3fc; --pale: #baeffb; --yellow: #e2d146; --warn: #ff8a80;
+    --ground: #1a1c33; --scrim: rgba(0, 0, 0, .6); --slab: rgba(102, 100, 93, .2);
+    --glow: 0 0 10px #4fc0ff, 0 1px 11px #0a8dd7;
+    --cursor: inset 0 0 7px 3px rgba(246, 231, 152, .5), 0 0 12px 1px rgba(227, 227, 200, .8);
+    --title: "Hylia Serif", Georgia, serif;
+    --text: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
     --code: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --ground: #10252c; --sheet: #18333c; --ink: #e5f0f1; --soft: #a0b9be; --line: #29454e; --edge: #5b7a83;
-      --slate: #5cc9e8; --on-slate: #0b2027; --tint: #1f4552; --amber: #f0a24e; --warn: #f5b56c;
-    }
+    /* the frame is drawn for a screen 1920 wide: --u is one of its pixels, --edge the height of its stone bars */
+    --u: calc(100vw / 1920); --edge: calc(84 * var(--u));
+    --control: 264px;
+    --ornament: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 49.95 25.01' fill='%23fff'%3E%3Cpath d='M31.451 9.13C30.896 7.246 29.232 5.861 27.212 5.63C27.093 5.63 26.974 5.515 26.934 5.4C26.459 2.207 23.487-.216 20 .015C16.752.246 14.137 2.9 14.018 6.092C13.939 8.092 14.89 9.938 16.356 11.13C16.554 11.284 16.554 11.592 16.316 11.746L15.999 11.977C15.841 12.092 15.682 12.054 15.563 11.9C13.86 9.554 10.928 8.131 7.719 8.438C3.915 8.784.389 12.284.033 15.977C-.443 21.361 4.351 25.784 9.937 24.9C13.86 24.284 17.148 20.438 17.109 16.592C17.109 16.207 17.069 15.784 16.99 15.4C16.95 15.246 17.029 15.054 17.188 14.977L20.318 12.784C20.516 12.669 20.714 12.592 20.912 12.592C21.15 12.592 21.348 12.554 21.586 12.515C21.784 12.477 21.982 12.592 22.061 12.784C22.893 14.361 24.597 15.438 26.538 15.438C28.479 15.438 30.143 14.4 30.975 12.861C31.015 12.784 31.134 12.707 31.213 12.707L49.319 12.131C49.676 12.131 49.953 11.861 49.953 11.515V10.477C49.953 10.131 49.676 9.861 49.319 9.861L31.728 9.361C31.609 9.361 31.491 9.246 31.451 9.13ZM8.59 20.861C6.213 20.861 4.312 19.015 4.312 16.707C4.312 14.4 6.253 12.554 8.59 12.554C10.968 12.554 12.869 14.438 12.869 16.707C12.869 18.977 10.968 20.861 8.59 20.861ZM23.17 6.9C23.012 7.592 22.576 8.169 21.982 8.515C21.546 8.784 21.071 8.938 20.516 8.938H20.357C18.931 8.861 17.822 7.708 17.822 6.323C17.822 4.861 19.05 3.669 20.556 3.669C22.061 3.669 23.289 4.861 23.289 6.323C23.25 6.515 23.21 6.708 23.17 6.9ZM26.617 12.631C25.666 12.631 24.874 12.054 24.557 11.246C24.478 11.015 24.438 10.784 24.438 10.515C24.438 9.361 25.429 8.4 26.617 8.4H26.657C27.846 8.4 28.796 9.361 28.796 10.515C28.796 11.669 27.806 12.631 26.617 12.631Z'/%3E%3C/svg%3E");
+    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 18' fill='%23e2ded3'%3E%3Cpath d='M9.435 10.33L.652 17.914C.276 18.18-.101 17.781.025 17.382L2.002 12.777C3.123 10.164 3.08 7.198 1.883 4.62L.025.618C-.058.176.297-.165.652.086L9.435 7.67C10.188 8.468 10.188 9.665 9.435 10.33Z'/%3E%3C/svg%3E");
+    --arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 10' fill='%23e2ded3'%3E%3Cpath transform='matrix(0 1 -1 0 18 0)' d='M9.435 10.33L.652 17.914C.276 18.18-.101 17.781.025 17.382L2.002 12.777C3.123 10.164 3.08 7.198 1.883 4.62L.025.618C-.058.176.297-.165.652.086L9.435 7.67C10.188 8.468 10.188 9.665 9.435 10.33Z'/%3E%3C/svg%3E");
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 var(--text); }
-  h1, h2, .count { font-family: var(--display); font-weight: 600; line-height: 1.2; }
-  h1 { margin: 0; font-size: 32px; }
-  h2 { margin: 0 0 4px; font-size: 22px; }
-  p { margin: 0; }
-  a { color: var(--slate); }
-  :focus-visible { outline: 3px solid var(--slate); outline-offset: 2px; border-radius: 4px; }
+  html { background: var(--ground); scrollbar-color: #8b877c var(--ground); scroll-padding: calc(var(--edge) + 24px) 0; }
+  body { margin: 0; color: var(--ink); font: 16px/1.5 var(--text); -webkit-font-smoothing: antialiased; }
+  h1, h2, p { margin: 0; }
+  a { color: var(--blue); }
+  ::selection { background: rgba(60, 211, 252, .35); }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
 
-  .page { max-width: 1200px; margin: 0 auto; padding: 40px 32px 64px; }
+  /* ---- the slate: its pattern behind, its frame in front, cut in two so that it keeps its shape on any screen.
+     The picture is 2051 x 1191 and the screen in it starts at 71, 57: the glow goes past the edges. */
+  html::before { content: ""; position: fixed; inset: 0; z-index: -1; background: url("img/Sheikah%20Slate%20-%20Background.png") center / cover; }
+  body::before, body::after { content: ""; position: fixed; left: 0; width: 100%; z-index: 2; pointer-events: none;
+    background: url("img/Sheikah%20-%20Frame%20Art.png") no-repeat; background-size: 106.823% auto; }
+  body::before { top: 0; aspect-ratio: 1920 / 540; background-position: 54.198% 8.756%; }
+  body::after { bottom: 0; aspect-ratio: 1920 / 340; background-position: 54.198% 93.655%; }
+
+  .page { max-width: 1312px; margin: 0 auto; padding: calc(var(--edge) + max(56px, 75 * var(--u))) max(32px, min(calc(130 * var(--u)), 88px)) calc(var(--edge) + 72px); }
   header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 40px; }
-  header p { margin-top: 6px; color: var(--soft); max-width: 60ch; }
-  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 64px; }
+  header p { margin-top: 8px; color: var(--soft); max-width: 60ch; }
+  h1 { font: 400 clamp(38px, 4.4vw, 56px)/1.05 var(--title); color: var(--tan); text-shadow: 0 0 20px #000, 0 0 14px rgba(226, 222, 211, .45); }
+  /* (Hylia Serif has no accents: this one is cut like its serifs) */
+  .acute { position: relative; }
+  .acute::before { content: ""; position: absolute; left: 38%; top: .22em; width: .24em; height: .13em; background: currentColor;
+                   clip-path: polygon(0 100%, 45% 0, 100% 0, 30% 100%); }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 48px; }
 
-  .lang { display: flex; flex: none; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
-  .lang button { border: 0; background: none; color: var(--soft); font: inherit; font-size: 14px; padding: 6px 12px; cursor: pointer; }
-  .lang button[aria-pressed=true] { background: var(--slate); color: var(--on-slate); }
-  .lang button:focus-visible { outline-offset: -4px; outline-color: currentColor; }
+  /* a title between the slate's two ornaments */
+  h2, details.big > summary { display: flex; align-items: center; gap: 12px; font: italic 500 24px/1.25 var(--text); color: #fff; text-shadow: var(--glow); }
+  h2::before, h2::after, details.big > summary::after { content: ""; flex: none; width: 40px; height: 20px; background: var(--ornament) center / contain no-repeat;
+    filter: drop-shadow(0 0 5px #4fc0ff); }
+  h2::after, details.big > summary::after { transform: scaleX(-1); }
+
+  /* the kit's box: dark, with a thin line 3px inside its edge */
+  .git, .lang, .presets button, .btn, .file, .range, .switch, .shops input, input[type=text], input[type=number], select {
+    border: 3px solid transparent; border-radius: 5px; background: var(--scrim) border-box; box-shadow: inset 0 0 0 1px var(--line); }
+
+  .top { display: flex; flex: none; gap: 8px; }
+  .git { display: flex; align-items: center; gap: 8px; padding: 3px 14px; color: var(--tan); font-weight: 500; font-size: 15px; text-decoration: none; }
+  .git:hover { color: #fff; box-shadow: inset 0 0 0 1px rgba(226, 222, 211, .7); }
+  .git svg { width: 18px; height: 18px; fill: currentColor; }
+  .lang { display: flex; flex: none; padding: 3px; }
+  .lang button { border: 0; border-radius: 2px; background: none; color: var(--soft); font: 500 15px var(--text); padding: 6px 14px; cursor: pointer; }
+  .lang button:hover { color: var(--tan); }
+  .lang button[aria-pressed=true] { background: rgba(226, 222, 211, .3); color: #fff; }
 
   /* ---- the options */
-  .section { margin-bottom: 48px; }
+  .section { margin-bottom: 56px; }
   .section > p { color: var(--soft); max-width: 66ch; }
-  .section > .rows { margin-top: 12px; }
-  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 20px; align-items: center;
-         padding: 12px 0; border-top: 1px solid var(--line); }
-  .row.sub { padding-left: 24px; }
+  h2 + p, .presets + p { margin-top: 6px; }
+  .rows { display: grid; gap: 4px; margin-top: 16px; }
+  .row, .rows > details { position: relative; background: var(--slab); }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 16px; align-items: center; min-height: 60px; padding: 9px 10px 9px 16px; }
   label.row { cursor: pointer; }
-  .name { font-weight: 600; }
-  .desc { display: block; color: var(--soft); font-size: 14px; font-weight: 400; }
-  .n { min-width: 48px; text-align: right; color: var(--slate); font: 600 15px var(--display); font-variant-numeric: tabular-nums; }
+  /* the game's cursor: the line pointed at, or in use, is lit and gets its four corners */
+  .row::after, .rows > details::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .15s;
+    border: 1px solid var(--tan); box-shadow: 0 0 8px 2px rgba(227, 227, 200, .6);
+    background: linear-gradient(135deg, var(--tan) 50%, transparent 51%) 0 0, linear-gradient(225deg, var(--tan) 50%, transparent 51%) 100% 0,
+                linear-gradient(45deg, var(--tan) 50%, transparent 51%) 0 100%, linear-gradient(315deg, var(--tan) 50%, transparent 51%) 100% 100%;
+    background-size: 9px 9px; background-repeat: no-repeat; }
+  .row:hover, .row:has(:focus-visible), .rows > details:hover, .rows > details:has(:focus-visible) { background: rgba(226, 222, 211, .16); }
+  .row:hover::after, .row:has(:focus-visible)::after, .rows > details:hover::after, .rows > details:has(:focus-visible)::after { opacity: 1; }
+
+  .what { line-height: 1.3; }
+  .name { color: var(--tan); font-size: 17px; font-weight: 500; font-style: italic; }
+  .desc { display: block; margin-top: 2px; color: var(--soft); font-size: 14px; line-height: 1.4; }
+  .n { min-width: 44px; text-align: right; color: var(--yellow); font-size: 16px; font-weight: 700; font-style: italic; font-variant-numeric: tabular-nums; }
   .n.none { color: var(--soft); font-weight: 400; }
   .warn { color: var(--warn); font-size: 14px; grid-column: 1 / -1; }
   .warn:empty { display: none; }
 
   input, select, button { font: inherit; }
-  input[type=text], input[type=number], select {
-    background: var(--sheet); color: var(--ink); border: 1px solid var(--edge); border-radius: 8px; padding: 7px 10px; }
-  input[type=text] { width: 260px; }
-  input[type=number] { width: 76px; text-align: right; }
-  select { max-width: 270px; }
-  .range { display: flex; align-items: center; gap: 12px; }
-  .range input[type=range] { width: 150px; accent-color: var(--slate); }
-  .range output { width: 76px; padding-right: 11px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .unit { width: 1em; margin-left: -6px; color: var(--soft); }
+  input[type=text], input[type=number], select { color: var(--ink); height: 42px; padding: 0 10px; font-weight: 500; }
+  input[type=text], select, .range { width: var(--control); }
+  input[type=number] { width: 80px; text-align: right; }
+  select { appearance: none; padding-right: 27px; cursor: pointer; text-overflow: ellipsis;
+           background: var(--arrow-down) right 9px center / 13px auto no-repeat, var(--scrim) border-box; }
+  option { background: #14162a; color: var(--ink); }
+  input[type=text]:hover, input[type=number]:hover, select:hover { box-shadow: inset 0 0 0 1px rgba(226, 222, 211, .6); }
 
-  /* a shrine's colours: amber until it is on, then blue */
-  .switch { appearance: none; width: 46px; height: 26px; margin: 0; border: 2px solid var(--edge); border-radius: 13px;
-            background: var(--sheet); position: relative; cursor: pointer; transition: background .15s, border-color .15s; }
-  .switch::before { content: ""; position: absolute; top: 4px; left: 4px; width: 14px; height: 14px; border-radius: 50%;
-                    background: var(--amber); transition: transform .15s, background .15s; }
-  .switch:checked { background: var(--slate); border-color: var(--slate); }
-  .switch:checked::before { transform: translateX(20px); background: var(--on-slate); }
-  .switch:focus-visible { border-radius: 13px; }
+  .range { display: flex; align-items: center; height: 42px; padding: 0 10px; }
+  .range input[type=range] { appearance: none; flex: 1; min-width: 0; height: 32px; margin: 0; background: none; cursor: pointer; }
+  .range input[type=range]::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(90deg, var(--blue) var(--at, 0%), var(--line) 0); }
+  .range input[type=range]::-moz-range-track { height: 2px; background: linear-gradient(90deg, var(--blue) var(--at, 0%), var(--line) 0); }
+  .range input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -7px; border: 3px solid var(--blue); border-radius: 50%;
+    background: #0b1020; box-shadow: 0 0 8px #4fc0ff; }
+  .range input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 16px; height: 16px; border: 3px solid var(--blue); border-radius: 50%;
+    background: #0b1020; box-shadow: 0 0 8px #4fc0ff; }
+  .range input[type=number] { width: 62px; height: 32px; padding: 0; border: 0; background: none; box-shadow: none; }
+  .range output { width: 62px; text-align: right; font-weight: 500; }
+  .range input[type=number], .range output { font-size: 17px; font-variant-numeric: tabular-nums; }
+  .unit { width: 1em; margin-left: 3px; color: var(--soft); }
 
-  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-  .presets button { background: none; color: var(--ink); border: 1px solid var(--edge); border-radius: 8px; padding: 7px 14px;
-                    cursor: pointer; }
-  .presets button span { margin-left: 6px; color: var(--soft); font-variant-numeric: tabular-nums; }
-  .presets button:hover { border-color: var(--slate); }
-  .presets button[aria-pressed=true] { background: var(--tint); border-color: var(--slate); }
-  .presets button[aria-pressed=true] span { color: var(--ink); }
+  /* the kit's two-way switch; a shrine's blue once it is on */
+  .switch { appearance: none; position: relative; width: 116px; height: 42px; margin: 0; cursor: pointer; }
+  .switch::before, .switch::after { position: absolute; top: 3px; bottom: 3px; width: calc(50% - 3px); display: grid; place-items: center;
+    border-radius: 2px; font: 500 15px var(--text); }
+  .switch::before { content: "OFF"; left: 3px; background: rgba(226, 222, 211, .26); color: var(--tan); transition: transform .15s; }
+  .switch::after { content: "ON"; right: 3px; color: rgba(233, 225, 209, .6); }
+  .switch:checked::before { content: "ON"; transform: translateX(100%); background: rgba(60, 211, 252, .28); color: #fff; text-shadow: var(--glow);
+    box-shadow: inset 0 0 0 1px var(--blue), 0 0 8px rgba(79, 192, 255, .55); }
+  .switch:checked::after { content: "OFF"; right: auto; left: 3px; }
 
-  .grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 24px; padding: 8px 0; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 12px; }
+  .presets button, .btn { color: var(--tan); font-weight: 500; font-style: italic; font-size: 17px; line-height: 1; height: 46px; padding: 0 15px; cursor: pointer;
+    transition: background .2s, box-shadow .2s; }
+  .presets button span { margin-left: 8px; color: var(--yellow); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .presets button:hover, .btn:hover { background-color: rgba(0, 0, 0, .75); box-shadow: inset 0 0 0 1px rgba(226, 222, 211, .7); }
+  .presets button:active, .btn:active { transform: scale(.98); }
+  .presets button[aria-pressed=true] { background-color: rgba(226, 222, 211, .16); box-shadow: inset 0 0 0 1px var(--tan), var(--cursor); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 28px; padding: 12px 0 4px; }
   .grid label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .shops { grid-column: 1 / -1; }
-  .shops label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; padding: 6px 0; cursor: pointer; }
-  .shops input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--slate); }
-  .shops .n { line-height: 24px; }
+  .shops label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; padding: 7px 0; cursor: pointer; }
+  .shops input { appearance: none; position: relative; width: 26px; height: 26px; margin: 0; cursor: pointer; }
+  .shops input:checked { box-shadow: inset 0 0 0 1px var(--blue), 0 0 8px rgba(79, 192, 255, .55); }
+  .shops input:checked::before { content: ""; position: absolute; inset: 3px; background: var(--blue);
+    clip-path: polygon(14% 48%, 0 64%, 38% 100%, 100% 20%, 86% 6%, 37% 70%); }
+  .shops .n { line-height: 26px; }
   .shops label:has(input:not(:checked)) .n { color: var(--soft); font-weight: 400; }
-  details { border-top: 1px solid var(--line); padding: 12px 0; }
-  summary { cursor: pointer; font-weight: 600; }
-  details > p { color: var(--soft); font-size: 14px; margin-top: 4px; }
-  details.big { border: 0; padding: 0; }
-  details.big > summary { font: 600 22px/1.2 var(--display); }
-  details.big > p { font-size: 16px; }
-  details.big > .rows { margin-top: 12px; }
+
+  summary { display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: ""; flex: none; width: 9px; height: 16px; background: var(--arrow) center / contain no-repeat; transition: transform .15s; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  .rows > details { padding: 0 16px; }
+  .rows > details > summary { min-height: 60px; color: var(--tan); font-size: 17px; font-weight: 500; font-style: italic; }
+  .rows > details[open] { padding-bottom: 14px; }
+  details > p { color: var(--soft); font-size: 14px; }
+  .rows > details > p { margin-top: -8px; }
+  details.big > p { margin-top: 6px; font-size: 16px; }
 
   /* ---- the file */
-  aside { position: sticky; top: 24px; align-self: start; }
-  .file { background: var(--sheet); border-radius: 14px; overflow: hidden; }
-  .sum { display: flex; align-items: center; gap: 8px; padding: 16px 20px; }
-  .count { flex: 1; font-size: 24px; font-variant-numeric: tabular-nums; }
-  .btn { border: 1px solid var(--edge); border-radius: 8px; background: none; color: var(--ink); padding: 8px 14px; cursor: pointer; }
-  .btn:hover { border-color: var(--slate); }
-  .btn.main { background: var(--slate); border-color: var(--slate); color: var(--on-slate); font-weight: 600; }
-  .btn.main:hover { filter: brightness(1.08); }
-  #msg { padding: 0 20px 10px; font-size: 14px; color: var(--slate); }
+  aside { position: sticky; top: calc(var(--edge) + 24px); align-self: start; }
+  .file { background-color: rgba(4, 5, 14, .72); overflow: hidden; }
+  .sum { display: flex; align-items: center; gap: 8px; padding: 14px 14px 14px 20px; }
+  .count { flex: 1; color: var(--yellow); font-size: 25px; font-weight: 700; font-style: italic; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .btn.main { background-color: rgba(10, 60, 92, .75); color: var(--pale); box-shadow: inset 0 0 0 1px var(--blue), 0 0 8px rgba(79, 192, 255, .6); }
+  .btn.main:hover { background-color: rgba(12, 82, 122, .85); color: #fff; box-shadow: inset 0 0 0 1px var(--blue), var(--glow); }
+  #msg { padding: 0 20px 12px; font-size: 14px; color: var(--blue); }
   #msg.bad { color: var(--warn); }
   #msg:empty { display: none; }
-  pre { margin: 0; padding: 16px 0; border-top: 1px solid var(--line); font: 13px/1.6 var(--code); overflow: auto;
-        max-height: calc(100vh - 330px); min-height: 200px; }
-  pre > div { padding: 0 20px; min-height: 1.6em; white-space: pre-wrap; }
+  pre { margin: 0 1px 1px; padding: 14px 0; border-top: 1px solid rgba(226, 222, 211, .2); font: 13px/1.6 var(--code); overflow: auto;
+        scrollbar-color: rgba(226, 222, 211, .5) transparent; scrollbar-width: thin;
+        max-height: calc(100vh - 2 * var(--edge) - 330px); min-height: 200px; }
+  pre > div { padding: 0 19px; min-height: 1.6em; white-space: pre-wrap; }
   pre .c { color: var(--soft); }
-  pre .v { color: var(--slate); font-weight: 600; }
+  pre .v { color: var(--blue); font-weight: 600; }
   pre .new { animation: set 1.6s ease-out; }
-  @keyframes set { from { background: var(--tint); } 40% { background: var(--tint); } }
+  @keyframes set { from { background: rgba(60, 211, 252, .28); } 40% { background: rgba(60, 211, 252, .28); } }
   .after { margin-top: 16px; color: var(--soft); font-size: 14px; }
   .after ol { margin: 8px 0 0; padding-left: 20px; }
   .after li { margin-bottom: 4px; }
   .after code { font: 13px var(--code); color: var(--ink); overflow-wrap: anywhere; }
-  .import { position: relative; color: var(--slate); text-decoration: underline; cursor: pointer; }
+  .import { position: relative; color: var(--blue); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .import input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
-  .import:focus-within { outline: 3px solid var(--slate); outline-offset: 2px; border-radius: 4px; }
+  .import:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
 
+  /* (there the page comes close to the frame's big ring: it starts under it, and the file stops under it) */
+  @media (min-width: 1021px) and (max-width: 1450px) {
+    .page { padding-top: calc(205 * var(--u)); }
+    aside { top: calc(200 * var(--u)); }
+    pre { max-height: calc(100vh - 284 * var(--u) - 306px); }
+  }
   @media (max-width: 1020px) {
+    html { scroll-padding-bottom: calc(var(--edge) + 90px); }
     .cols { grid-template-columns: minmax(0, 1fr); gap: 0; }
     aside { position: static; }
-    .page { padding-bottom: 110px; }
-    .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; background: var(--sheet); border-top: 1px solid var(--edge); }
-    pre { max-height: 420px; }
+    .page { padding-bottom: calc(var(--edge) + 110px); }
+    .bar { position: fixed; left: 0; right: 0; bottom: var(--edge); z-index: 3; background: #0b0d1c;
+           border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    pre { max-height: 420px; border-top: 0; }
   }
   @media (max-width: 620px) {
-    .page { padding: 24px 18px 110px; }
-    header { flex-direction: column-reverse; gap: 16px; margin-bottom: 32px; }
-    h1 { font-size: 28px; }
+    .page { padding-left: 18px; padding-right: 18px; }
+    header { flex-direction: column-reverse; gap: 20px; margin-bottom: 36px; }
+    h2, details.big > summary { font-size: 22px; }
+    .row { padding-left: 12px; }
+    .rows > details { padding-left: 12px; padding-right: 12px; }
+    .switch { width: 96px; }
+    .sum { padding: 10px 14px 10px 18px; } .count { font-size: 20px; }
+  }
+  /* (too narrow for a name and its control side by side) */
+  @media (max-width: 620px), (min-width: 1021px) and (max-width: 1200px) {
     .row.wide { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
     .row.wide > :not(.what):not(.n) { grid-column: 1 / -1; grid-row: 2; }
-    .range input[type=range] { flex: 1; width: auto; }
-    input[type=text], select { width: 100%; max-width: none; }
-    .sum { padding: 12px 18px; } .count { font-size: 20px; }
+    input[type=text], select, .range { width: 100%; }
   }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -155,8 +234,11 @@
 <div class="page">
   <header>
     <div><h1 id="title"></h1><p id="intro"></p></div>
-    <div class="lang" role="group" aria-label="Language / Langue">
-      <button type="button" data-lang="en" lang="en">English</button><button type="button" data-lang="fr" lang="fr">Français</button>
+    <div class="top">
+      <a class="git" href="https://github.com/Kyursola/ZeldaBotWArchipelago"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>GitHub</a>
+      <div class="lang" role="group" aria-label="Language / Langue">
+        <button type="button" data-lang="en" lang="en">English</button><button type="button" data-lang="fr" lang="fr">Français</button>
+      </div>
     </div>
   </header>
   <div class="cols">
@@ -360,7 +442,7 @@ const TEXT = {
     next: [["Put the file in ", "C:\\ProgramData\\Archipelago\\Players", ", or send it to whoever hosts the game."],
            ["To generate, run ", "ArchipelagoGenerate.exe", ". It needs the mod's botwsw.apworld."],
            ["In the game, press ", "F1", " and open Archipelago to connect. DeathLink is there too."]],
-    file: {made: "Made with docs/generateur-yaml.html",
+    file: {made: "Made with https://kyursola.github.io",
            name: "Your slot name: type it in the game to connect", always: n => `Always included: ${n}, such as the shrines`},
   },
   fr: {
@@ -443,7 +525,7 @@ const TEXT = {
     next: [["Mets le fichier dans ", "C:\\ProgramData\\Archipelago\\Players", ", ou envoie-le à la personne qui héberge la partie."],
            ["Pour générer, lance ", "ArchipelagoGenerate.exe", ". Il lui faut le fichier botwsw.apworld du mod."],
            ["Dans le jeu, appuie sur ", "F1", " et ouvre Archipelago pour te connecter. DeathLink s'y règle aussi."]],
-    file: {made: "Fait avec docs/generateur-yaml.html",
+    file: {made: "Fait avec https://kyursola.github.io",
            name: "Ton nom de slot : à taper dans le jeu pour te connecter", always: n => `Toujours inclus : ${n}, dont les sanctuaires`},
   },
 };
@@ -591,8 +673,10 @@ function build() {
   const T = TEXT[lang], form = $("form"), open = [...form.querySelectorAll("details[open]")].map(d => d.id);
   document.documentElement.lang = lang;
   document.title = T.page;
-  for (const [id, text] of [["title", T.title], ["intro", T.intro], ["copy", T.copy], ["download", T.download], ["import-text", T.import]])
+  for (const [id, text] of [["intro", T.intro], ["copy", T.copy], ["download", T.download], ["import-text", T.import]])
     $(id).textContent = text;
+  $("title").setAttribute("aria-label", T.title);
+  $("title").replaceChildren(...T.title.split(/(é)/).map(x => x === "é" ? el("span", {class: "acute", text: "e"}) : x));
   $("yaml").setAttribute("aria-label", T.yaml);
   $("next").replaceChildren(...T.next.map(([a, code, b]) => el("li", {}, a, el("code", {text: code}), b)));
   for (const b of document.querySelectorAll("[data-lang]")) b.setAttribute("aria-pressed", b.dataset.lang === lang);
@@ -626,6 +710,7 @@ function update() {
     $("n-" + o.key).classList.toggle("none", !on || !n);
   }
   $("s-checks").textContent = T.always(s.dlc ? 136 : 120, alwaysCount(s));
+  for (const r of document.querySelectorAll("input[type=range]")) r.style.setProperty("--at", (r.value - r.min) / (r.max - r.min) * 100 + "%");
   const now = Object.keys(PRESETS).find(p => same(s, withPreset(p)));
   for (const b of document.querySelectorAll("[data-preset]")) b.setAttribute("aria-pressed", b.dataset.preset === now);
   $("preset").textContent = T.preset[now || "custom"][1];
