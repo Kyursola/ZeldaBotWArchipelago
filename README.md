@@ -84,7 +84,7 @@ You need:
 | | |
 |---|---|
 | **The game** | Your own dump of *Breath of the Wild* **1.9.0** for Switch. The DLC is optional |
-| **Savage Wind** | Version **0.7.1-beta.1**, already set up with your game files and able to start. The mod isn't ready for 0.7.2 |
+| **Savage Wind** | Version [**0.7.1-beta.1**](https://github.com/Revivedx/SavageWindRecomp/releases/tag/v0.7.1-beta.1), already set up with your game files and able to start. The mod isn't ready for 0.7.2 |
 | **Archipelago** | [0.6.8 or later](https://github.com/ArchipelagoMW/Archipelago/releases), to generate and host. Not needed to join someone else's room |
 | **Python** | 3.11 or 3.12, used once to build the changed game files |
 
@@ -94,12 +94,12 @@ You need:
 
 Below, `<Savage Wind>` is the folder that holds `savagewind.exe`.
 
-**1. The game's program.** If this repository's [Releases](../../releases) have a `savagewind-ap-0.7.1-beta.1.exe`, take it.
-Otherwise [build it](#building-savagewindexe). Rename `<Savage Wind>/savagewind.exe` to `savagewind.stock.exe` to keep it,
+**1. The game's program.** Take `savagewind-ap-0.7.1-beta.1.exe` from the [latest release](../../releases/latest), or
+[build it](#building-savagewindexe) yourself. Rename `<Savage Wind>/savagewind.exe` to `savagewind.stock.exe` to keep it,
 and put the new one in its place, named `savagewind.exe`.
 
-**2. The changed game files.** Download this repository (**Code &rsaquo; Download ZIP**) and unzip it. In its folder, with
-Savage Wind closed:
+**2. The changed game files.** Take **Source code (zip)** from the same release and unzip it. In its folder, with Savage Wind
+closed:
 
 ```sh
 py -m venv .venv
@@ -115,8 +115,8 @@ It takes a few minutes, makes `<Savage Wind>/ap_overlay` and downloads the Korok
 SAVAGEWIND_ROMFS_OVERLAY=ap_overlay
 ```
 
-**4. The Archipelago world**, for whoever generates the seed: double-click [`botwsw.apworld`](botwsw.apworld), or copy it
-into Archipelago's `custom_worlds` folder.
+**4. The Archipelago world**, for whoever generates the seed: take `botwsw.apworld` from the release, and double-click it or
+copy it into Archipelago's `custom_worlds` folder.
 
 To check: start the game. "ARCHIPELAGO" is under the logo on the title screen, and **F1** has an **Archipelago** page.
 

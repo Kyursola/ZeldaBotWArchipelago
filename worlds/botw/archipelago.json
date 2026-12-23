@@ -1,6 +1,6 @@
 {
     "game": "Breath of the Wild Savage Wind",
     "minimum_ap_version": "0.6.8",
-    "world_version": "0.9.0",
-    "authors": ["Boi-027"]
+    "world_version": "1.0.0",
+    "authors": ["Kyursola", "Boi-027"]
 }
