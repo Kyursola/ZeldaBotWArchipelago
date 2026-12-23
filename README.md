@@ -46,26 +46,18 @@ at the bottom left. You choose which items stop Link and which messages show. A 
 shows that item; one that holds another player's shows the **Archipelago Item**. Whatever isn't a check in your seed
 gives what it does in the base game.
 
-<img src="docs/images/item-scenes.jpg" alt="Link in the field, then the Paraglider arriving with its item scene" width="100%">
-
 ### Region lock
 Hyrule opens region by region from the Great Plateau, one **Map** item for each Sheikah Tower's region. Walk into a region
 that is still locked and the fog thickens, whites everything out, and Link is back where he came from. You choose how many
 regions are open from the start; each can be reached on foot from the plateau, straight or through the others.
 
-<img src="docs/images/region-lock.jpg" alt="Link walks into a locked region, the fog rises, it whites out, and he is back outside" width="100%">
-
 ### Traps that change Hyrule
 Fog, darkness, heat, cold, fire, storms, a hunger ban, no warping, no saving, a thief in your pouch, a warp to a random
 stable, or a Blood Moon that brings every monster back. The game's own banner announces each one.
 
-<img src="docs/images/traps-world.jpg" alt="The Fire, Fog, Darkness and Cold Traps" width="100%">
-
 ### Goals and hints in the Adventure Log
 Two quests start once you connect: **Archipelago Goal** says what your seed asks for and how far along you are,
 **Archipelago Hints** lists every hint about your items and your world, newest first.
-
-<img src="docs/images/quest-log.jpg" alt="The Archipelago Goal banner, the Goal page and the Hints page of the Adventure Log" width="100%">
 
 ### And also
 - **Five goals**: Calamity Ganon, the four Divine Beasts, a Triforce Hunt, shrines or memories, each with extra
@@ -233,15 +225,19 @@ The program is `build/ap/savagewind.exe`. It holds no game files.
 
 ## Credits
 
-- [BOTWArchipelago](https://github.com/Boi-027/BOTWArchipelago) by Boi-027, the mod this one is a rework of.
-- [Savage Wind](https://github.com/Revivedx/SavageWindRecomp) by Revivedx and its contributors.
-- [Archipelago](https://archipelago.gg) and its logo (MIT License).
-- [EIdras's BOTW-Archipelago](https://github.com/EIdras/BOTW-Archipelago) for its logic and the region lock idea.
+- [BOTWArchipelago](https://github.com/Boi-027/BOTWArchipelago) by Boi-027 (MIT), the mod this one is a rework of.
+- [Savage Wind](https://github.com/Revivedx/SavageWindRecomp) by Revivedx and its contributors (MIT).
+- [Archipelago](https://archipelago.gg) (MIT). Its logo, on the Archipelago Item, is &copy; 2022 Krista Corkos and Christopher
+  Wilson ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)).
+- [EIdras's BOTW-Archipelago](https://github.com/EIdras/BOTW-Archipelago) for the runes many checks take, and the
+  region lock idea.
 - [Zelda Dungeon](https://www.zeldadungeon.net) for the Korok pictures and guides, [Map Genie](https://mapgenie.io),
   [Zelda Maps](https://zeldamaps.com/?game=BotW) and [IGN](https://www.ign.com/wikis/the-legend-of-zelda-breath-of-the-wild)
   for what each check takes.
-- [Zelda BOTW UI Kit](https://www.figma.com/community/file/965825767811358609) by Hunter Paramore (CC BY 4.0) and
-  [Hylia Serif](https://artsyomni.com/hyliaserif) by Omni Jacala, for the look of the YAML page.
+- For the look of the YAML page: [Zelda BOTW UI Kit](https://www.figma.com/community/file/965825767811358609) by Hunter
+  Paramore ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), [Hylia Serif](https://artsyomni.com/hyliaserif) by
+  Omni Jacala (free, not to be sold) and Roboto ([SIL OFL 1.1](docs/fonts/Roboto-LICENSE.txt)).
 
-A fan project under the [MIT License](LICENSE), not affiliated with or endorsed by Nintendo. *The Legend of Zelda* is a
-trademark of Nintendo.
+The mod is under the [MIT License](LICENSE); the logo, the UI kit and the fonts above keep their own.
+
+A fan project, not affiliated with or endorsed by Nintendo. *The Legend of Zelda* is a trademark of Nintendo.
