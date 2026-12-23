@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>YAML generator - Breath of the Wild (Savage Wind) for Archipelago</title>
+<meta name="description" content="Pick your options for Breath of the Wild (Savage Wind) in Archipelago, then download the file.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kyursola.github.io/">
+<meta property="og:site_name" content="Breath of the Wild &times; Archipelago">
+<meta property="og:title" content="YAML generator">
+<meta property="og:description" content="Pick your options for Breath of the Wild (Savage Wind) in Archipelago, then download the file.">
+<meta property="og:image" content="https://kyursola.github.io/img/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#3cd3fc">
+<link rel="icon" href="img/icon.png">
 <!--
   Makes the player YAML of the "Breath of the Wild Savage Wind" world. No network: open it in a browser, with the img and
   fonts folders beside it (without them it still works, only plainer).
@@ -50,6 +62,10 @@
   /* ---- the slate: its pattern behind, its frame in front, cut in two so that it keeps its shape on any screen.
      The picture is 2051 x 1191 and the screen in it starts at 71, 57: the glow goes past the edges. */
   html::before { content: ""; position: fixed; inset: 0; z-index: -1; background: url("img/Sheikah%20Slate%20-%20Background.png") center / cover; }
+  /* its scan lines, over all of the page and under the frame, from one stone bar to the other.
+     The picture is 1945 x 927 and the lines in it 1920 x 913: the rest is empty. */
+  html::after { content: ""; position: fixed; inset: var(--edge) 0; z-index: 1; pointer-events: none; opacity: .35;
+    background: url("img/Scan%20Lines.png") 50% 0 / 101.302% 101.533% no-repeat; }
   body::before, body::after { content: ""; position: fixed; left: 0; width: 100%; z-index: 2; pointer-events: none;
     background: url("img/Sheikah%20-%20Frame%20Art.png") no-repeat; background-size: 106.823% auto; }
   body::before { top: 0; aspect-ratio: 1920 / 540; background-position: 54.198% 8.756%; }
@@ -58,7 +74,7 @@
   .page { max-width: 1312px; margin: 0 auto; padding: calc(var(--edge) + max(56px, 75 * var(--u))) max(32px, min(calc(130 * var(--u)), 88px)) calc(var(--edge) + 72px); }
   header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 40px; }
   header p { margin-top: 8px; color: var(--soft); max-width: 60ch; }
-  h1 { font: 400 clamp(38px, 4.4vw, 56px)/1.05 var(--title); color: var(--tan); text-shadow: 0 0 20px #000, 0 0 14px rgba(226, 222, 211, .45); }
+  h1 { font: 400 clamp(38px, 4.4vw, 56px)/1.05 var(--title); color: #fff; text-shadow: 0 0 20px #000, 0 0 14px rgba(226, 222, 211, .45); }
   /* (Hylia Serif has no accents: this one is cut like its serifs) */
   .acute { position: relative; }
   .acute::before { content: ""; position: absolute; left: 38%; top: .22em; width: .24em; height: .13em; background: currentColor;
@@ -102,7 +118,7 @@
   .row:hover::after, .row:has(:focus-visible)::after, .rows > details:hover::after, .rows > details:has(:focus-visible)::after { opacity: 1; }
 
   .what { line-height: 1.3; }
-  .name { color: var(--tan); font-size: 17px; font-weight: 500; font-style: italic; }
+  .name { color: #fff; font-size: 17px; font-weight: 500; font-style: italic; }
   .desc { display: block; margin-top: 2px; color: var(--soft); font-size: 14px; line-height: 1.4; }
   .n { min-width: 44px; text-align: right; color: var(--yellow); font-size: 16px; font-weight: 700; font-style: italic; font-variant-numeric: tabular-nums; }
   .n.none { color: var(--soft); font-weight: 400; }
@@ -112,7 +128,9 @@
   input, select, button { font: inherit; }
   input[type=text], input[type=number], select { color: var(--ink); height: 42px; padding: 0 10px; font-weight: 500; }
   input[type=text], select, .range { width: var(--control); }
-  input[type=number] { width: 80px; text-align: right; }
+  input::placeholder { color: rgba(233, 225, 209, .45); font-weight: 400; }
+  input[type=number] { width: 80px; text-align: right; appearance: textfield; }
+  input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0; }
   select { appearance: none; padding-right: 27px; cursor: pointer; text-overflow: ellipsis;
            background: var(--arrow-down) right 9px center / 13px auto no-repeat, var(--scrim) border-box; }
   option { background: #14162a; color: var(--ink); }
@@ -147,6 +165,9 @@
   .presets button span { margin-left: 8px; color: var(--yellow); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .presets button:hover, .btn:hover { background-color: rgba(0, 0, 0, .75); box-shadow: inset 0 0 0 1px rgba(226, 222, 211, .7); }
   .presets button:active, .btn:active { transform: scale(.98); }
+  .import { display: inline-block; position: relative; color: var(--blue); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .import input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+  .import:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
   .presets button[aria-pressed=true] { background-color: rgba(226, 222, 211, .16); box-shadow: inset 0 0 0 1px var(--tan), var(--cursor); }
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 28px; padding: 12px 0 4px; }
@@ -167,7 +188,7 @@
   summary::before { content: ""; flex: none; width: 9px; height: 16px; background: var(--arrow) center / contain no-repeat; transition: transform .15s; }
   details[open] > summary::before { transform: rotate(90deg); }
   .rows > details { padding: 0 16px; }
-  .rows > details > summary { min-height: 60px; color: var(--tan); font-size: 17px; font-weight: 500; font-style: italic; }
+  .rows > details > summary { min-height: 60px; color: #fff; font-size: 17px; font-weight: 500; font-style: italic; }
   .rows > details[open] { padding-bottom: 14px; }
   details > p { color: var(--soft); font-size: 14px; }
   .rows > details > p { margin-top: -8px; }
@@ -191,13 +212,6 @@
   pre .v { color: var(--blue); font-weight: 600; }
   pre .new { animation: set 1.6s ease-out; }
   @keyframes set { from { background: rgba(60, 211, 252, .28); } 40% { background: rgba(60, 211, 252, .28); } }
-  .after { margin-top: 16px; color: var(--soft); font-size: 14px; }
-  .after ol { margin: 8px 0 0; padding-left: 20px; }
-  .after li { margin-bottom: 4px; }
-  .after code { font: 13px var(--code); color: var(--ink); overflow-wrap: anywhere; }
-  .import { position: relative; color: var(--blue); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-  .import input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
-  .import:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
 
   /* (there the page comes close to the frame's big ring: it starts under it, and the file stops under it) */
   @media (min-width: 1021px) and (max-width: 1450px) {
@@ -208,7 +222,7 @@
   @media (max-width: 1020px) {
     html { scroll-padding-bottom: calc(var(--edge) + 90px); }
     .cols { grid-template-columns: minmax(0, 1fr); gap: 0; }
-    aside { position: static; }
+    aside { position: static; margin-top: 30px; }
     .page { padding-bottom: calc(var(--edge) + 110px); }
     .bar { position: fixed; left: 0; right: 0; bottom: var(--edge); z-index: 3; background: #0b0d1c;
            border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -254,8 +268,6 @@
         </div>
         <pre id="yaml" tabindex="0"></pre>
       </div>
-      <div class="after"><label class="import"><span id="import-text"></span><input type="file" id="import" accept=".yaml,.yml,.txt"></label>
-        <ol id="next"></ol></div>
     </aside>
   </div>
 </div>
@@ -373,7 +385,7 @@ const TEXT = {
     intro: "For Breath of the Wild (Savage Wind) in Archipelago. Pick your options, then download the file.",
     player: "Player", slot: "Slot name", slotDesc: "Up to 16 characters. You will type it again in the game to connect.",
     noSlot: "Enter your slot name first.",
-    presets: "Presets", presetsDesc: "Start from one of these, then change what you like. The number is how many checks you will have.",
+    presets: "Presets", presetsDesc: ["Start from one of these, or ", "open a YAML you already have", ". Then change what you like. The number is how many checks you will have."],
     preset: {
       default: ["Default", "Most of the game: shrines, every Korok Seed and chest, towers, memories and quests."],
       short: ["Short", "Shrines, Divine Beasts, towers, memories and quests. No Korok Seeds, no overworld chests."],
@@ -446,12 +458,9 @@ const TEXT = {
     warn: {shops: "Tick at least one kind of shop, or shops add no check.", weights: "Everything is at 0. Raise at least one.",
            traps: "Everything is at 0, so there will be no traps."},
     checks: n => n === 1 ? "check" : "checks", count: "How many checks",
-    download: "Download", copy: "Copy", import: "Open a YAML you already have", yaml: "Your YAML",
+    download: "Download", copy: "Copy", yaml: "Your YAML",
     downloaded: f => `Downloaded ${f}.`, copied: "Copied.", blocked: "Your browser blocked the copy. The text is selected: press Ctrl+C.",
     imported: f => `Opened ${f}.`, skipped: l => ` Not understood, left at the default: ${l}.`,
-    next: [["Put the file in ", "C:\\ProgramData\\Archipelago\\Players", ", or send it to whoever hosts the game."],
-           ["To generate, run ", "ArchipelagoGenerate.exe", ". It needs the mod's botwsw.apworld."],
-           ["In the game, press ", "F1", " and open Archipelago to connect. DeathLink is there too."]],
     file: {made: "Made with https://kyursola.github.io",
            name: "Your slot name: type it in the game to connect", always: n => `Always included: ${n}, such as the shrines`},
   },
@@ -461,7 +470,7 @@ const TEXT = {
     intro: "Pour Breath of the Wild (Savage Wind) dans Archipelago. Choisis tes options, puis télécharge le fichier.",
     player: "Joueur", slot: "Nom du slot", slotDesc: "16 caractères au plus. Tu le retaperas dans le jeu pour te connecter.",
     noSlot: "Écris d'abord ton nom de slot.",
-    presets: "Préréglages", presetsDesc: "Pars de l'un d'eux, puis change ce que tu veux. Le nombre est celui de tes checks.",
+    presets: "Préréglages", presetsDesc: ["Pars de l'un d'eux, ou ", "ouvre un YAML que tu as déjà", ". Change ensuite ce que tu veux. Le nombre est celui de tes checks."],
     preset: {
       default: ["Par défaut", "Presque tout le jeu : sanctuaires, toutes les noix korogu, tous les coffres, tours, souvenirs et quêtes."],
       short: ["Courte", "Sanctuaires, Créatures divines, tours, souvenirs et quêtes. Ni noix korogu, ni coffres du monde ouvert."],
@@ -534,12 +543,9 @@ const TEXT = {
     warn: {shops: "Coche au moins une sorte de boutique, sinon elles n'ajoutent aucun check.", weights: "Tout est à 0. Monte au moins un nombre.",
            traps: "Tout est à 0 : il n'y aura aucun piège."},
     checks: n => n > 1 ? "checks" : "check", count: "Nombre de checks",
-    download: "Télécharger", copy: "Copier", import: "Ouvrir un YAML que tu as déjà", yaml: "Ton YAML",
+    download: "Télécharger", copy: "Copier", yaml: "Ton YAML",
     downloaded: f => `${f} téléchargé.`, copied: "Copié.", blocked: "Ton navigateur a bloqué la copie. Le texte est sélectionné : fais Ctrl+C.",
     imported: f => `${f} ouvert.`, skipped: l => ` Pas compris, laissé par défaut : ${l}.`,
-    next: [["Mets le fichier dans ", "C:\\ProgramData\\Archipelago\\Players", ", ou envoie-le à la personne qui héberge la partie."],
-           ["Pour générer, lance ", "ArchipelagoGenerate.exe", ". Il lui faut le fichier botwsw.apworld du mod."],
-           ["Dans le jeu, appuie sur ", "F1", " et ouvre Archipelago pour te connecter. DeathLink s'y règle aussi."]],
     file: {made: "Fait avec https://kyursola.github.io",
            name: "Ton nom de slot : à taper dans le jeu pour te connecter", always: n => `Toujours inclus : ${n}, dont les sanctuaires`},
   },
@@ -618,8 +624,8 @@ const what = (name, desc, f) =>
   el("span", {class: "what"}, f ? el("label", {class: "name", for: f, text: name}) : el("span", {class: "name", text: name}),
      desc ? el("span", {class: "desc", text: desc}) : null);
 
-function textRow(key, name, desc, max) {
-  const box = el("input", {type: "text", id: "c-" + key, maxlength: max, autocomplete: "off"});
+function textRow(key, name, desc, max, placeholder) {
+  const box = el("input", {type: "text", id: "c-" + key, maxlength: max, placeholder, autocomplete: "off"});
   box.value = state[key];
   box.oninput = () => { state[key] = box.value; update(); };
   return el("div", {class: "row wide"}, what(name, desc, "c-" + key), el("span"), box);
@@ -690,21 +696,21 @@ function build() {
   const T = TEXT[lang], form = $("form"), open = [...form.querySelectorAll("details[open]")].map(d => d.id);
   document.documentElement.lang = lang;
   document.title = T.page;
-  for (const [id, text] of [["intro", T.intro], ["copy", T.copy], ["download", T.download], ["import-text", T.import]])
+  for (const [id, text] of [["intro", T.intro], ["copy", T.copy], ["download", T.download]])
     $(id).textContent = text;
   $("title").setAttribute("aria-label", T.title);
   $("title").replaceChildren(...T.title.split(/(é)/).map(x => x === "é" ? el("span", {class: "acute", text: "e"}) : x));
   $("yaml").setAttribute("aria-label", T.yaml);
-  $("next").replaceChildren(...T.next.map(([a, code, b]) => el("li", {}, a, el("code", {text: code}), b)));
   for (const b of document.querySelectorAll("[data-lang]")) b.setAttribute("aria-pressed", b.dataset.lang === lang);
 
-  const presets = el("div", {class: "presets"});
+  const [before, words, after] = T.presetsDesc, presets = el("div", {class: "presets"});
+  const file = el("label", {class: "import"}, words, el("input", {type: "file", id: "import", accept: ".yaml,.yml,.txt", onchange: openFile}));
   for (const p of Object.keys(PRESETS))
     presets.append(el("button", {type: "button", "data-preset": p, onclick: () => { state = withPreset(p); build(); update(); $("form").querySelector(`[data-preset=${p}]`).focus(); }},
       T.preset[p][0], el("span", {text: number(count(withPreset(p)))})));
   form.replaceChildren(
-    el("section", {class: "section"}, el("h2", {text: T.player}), el("div", {class: "rows"}, textRow("name", T.slot, T.slotDesc, 16))),
-    el("section", {class: "section"}, el("h2", {text: T.presets}), el("p", {text: T.presetsDesc}), presets, el("p", {id: "preset"})));
+    el("section", {class: "section"}, el("h2", {text: T.player}), el("div", {class: "rows"}, textRow("name", T.slot, T.slotDesc, 16, "Player"))),
+    el("section", {class: "section"}, el("h2", {text: T.presets}), el("p", {}, before, file, after), presets, el("p", {id: "preset"})));
   for (const sec of SECTIONS) {
     const [title, intro] = T.section[sec.id], rows = el("div", {class: "rows"}, ...sec.options.map(row));
     if (sec.id === "advanced") rows.append(textRow("description", ...T.options.description, 200));
@@ -880,14 +886,13 @@ $("download").onclick = () => {
   document.body.append(a); a.click(); a.remove();
   say(TEXT[lang].downloaded(file));
 };
-$("import").onchange = async e => {
+async function openFile(e) {
   const f = e.target.files[0];
   if (!f) return;
   const {s, skipped} = importYaml(await f.text());
-  state = s; build(); update();
+  state = s; build(); update(); $("import").focus();
   say(TEXT[lang].imported(f.name) + (skipped.length ? TEXT[lang].skipped(skipped.join(", ")) : ""), skipped.length > 0);
-  e.target.value = "";
-};
+}
 for (const b of document.querySelectorAll("[data-lang]")) b.onclick = () => { lang = b.dataset.lang; shown = null; if (location.hash) location.hash = lang; build(); update(); };
 
 // (what was chosen last time on this computer, each value checked against its option)
