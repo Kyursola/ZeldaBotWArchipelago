@@ -32,10 +32,10 @@ def fetch(name):
 
 
 def here(path):
-    """whether that picture was fetched before (older ones were smaller)"""
+    """whether that picture was fetched before"""
     try:
-        with Image.open(path) as pic:
-            return pic.width >= WIDTH
+        with Image.open(path):
+            return True
     except OSError:
         return False
 
