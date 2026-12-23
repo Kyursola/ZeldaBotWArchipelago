@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Breath of the Wild x Archipelago</title>
+<!--
+  The launcher's window (launcher.py): what it shows, in English and in French. It asks for everything else with
+  pywebview.api (launcher.py's Api), whose answers say where each step is at, and by which word (install.py's look).
+
+  Looks: the YAML page's (docs/generateur-yaml.html, whose fonts and pictures it uses) and the Zelda BOTW UI Kit's, by
+  Hunter Paramore, CC BY 4.0 (https://www.figma.com/community/file/965825767811358609), adapted: the slate, its scan
+  lines and its frame, the titles' ornaments, the settings' lines and switches, the cursor, the modal and its buttons, the
+  map's pins (some of its drawings by way of https://github.com/chaos-xxl/zelda-hyrule-ui). Fonts: Hylia Serif by Omni
+  Jacala (https://artsyomni.com/hyliaserif), Roboto (SIL Open Font License).
+-->
+<style>
+  @font-face { font-family: "Hylia Serif"; src: url("../docs/fonts/HyliaSerif.ttf") format("truetype"); }
+  @font-face { font-family: Roboto; src: url("../docs/fonts/Roboto.woff2") format("woff2"); font-weight: 400 700; }
+  @font-face { font-family: Roboto; src: url("../docs/fonts/Roboto-Italic.woff2") format("woff2"); font-weight: 400 700; font-style: italic; }
+
+  /* The kit's colours, as on the YAML page. Tan: the interface. Blue: what is done, or can be used now. */
+  :root {
+    --tan: #e2ded3; --ink: #e9e1d1; --soft: rgba(233, 225, 209, .74); --line: rgba(226, 222, 211, .3);
+    --blue: #3cd3fc; --pale: #baeffb; --warn: #ff8a80;
+    --ground: #1a1c33; --scrim: rgba(0, 0, 0, .6); --slab: rgba(102, 100, 93, .2);
+    --glow: 0 0 .63rem #4fc0ff, 0 .06rem .69rem #0a8dd7;
+    --cursor: inset 0 0 .44rem .19rem rgba(246, 231, 152, .5), 0 0 .75rem .06rem rgba(227, 227, 200, .8);
+    --title: "Hylia Serif", Georgia, serif;
+    --text: Roboto, "Segoe UI", system-ui, sans-serif;
+    /* the frame is drawn for a screen 1920 wide: --edge is the height of its stone bars */
+    --u: calc(100vw / 1920); --edge: calc(84 * var(--u));
+    --ornament: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 49.95 25.01' fill='%23fff'%3E%3Cpath d='M31.451 9.13C30.896 7.246 29.232 5.861 27.212 5.63C27.093 5.63 26.974 5.515 26.934 5.4C26.459 2.207 23.487-.216 20 .015C16.752.246 14.137 2.9 14.018 6.092C13.939 8.092 14.89 9.938 16.356 11.13C16.554 11.284 16.554 11.592 16.316 11.746L15.999 11.977C15.841 12.092 15.682 12.054 15.563 11.9C13.86 9.554 10.928 8.131 7.719 8.438C3.915 8.784.389 12.284.033 15.977C-.443 21.361 4.351 25.784 9.937 24.9C13.86 24.284 17.148 20.438 17.109 16.592C17.109 16.207 17.069 15.784 16.99 15.4C16.95 15.246 17.029 15.054 17.188 14.977L20.318 12.784C20.516 12.669 20.714 12.592 20.912 12.592C21.15 12.592 21.348 12.554 21.586 12.515C21.784 12.477 21.982 12.592 22.061 12.784C22.893 14.361 24.597 15.438 26.538 15.438C28.479 15.438 30.143 14.4 30.975 12.861C31.015 12.784 31.134 12.707 31.213 12.707L49.319 12.131C49.676 12.131 49.953 11.861 49.953 11.515V10.477C49.953 10.131 49.676 9.861 49.319 9.861L31.728 9.361C31.609 9.361 31.491 9.246 31.451 9.13ZM8.59 20.861C6.213 20.861 4.312 19.015 4.312 16.707C4.312 14.4 6.253 12.554 8.59 12.554C10.968 12.554 12.869 14.438 12.869 16.707C12.869 18.977 10.968 20.861 8.59 20.861ZM23.17 6.9C23.012 7.592 22.576 8.169 21.982 8.515C21.546 8.784 21.071 8.938 20.516 8.938H20.357C18.931 8.861 17.822 7.708 17.822 6.323C17.822 4.861 19.05 3.669 20.556 3.669C22.061 3.669 23.289 4.861 23.289 6.323C23.25 6.515 23.21 6.708 23.17 6.9ZM26.617 12.631C25.666 12.631 24.874 12.054 24.557 11.246C24.478 11.015 24.438 10.784 24.438 10.515C24.438 9.361 25.429 8.4 26.617 8.4H26.657C27.846 8.4 28.796 9.361 28.796 10.515C28.796 11.669 27.806 12.631 26.617 12.631Z'/%3E%3C/svg%3E");
+    /* the kit's text box's corner, turned for each of the four */
+    --corners: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 35 35' fill='%23e2ded3'%3E%3Cpath fill-rule='evenodd' d='M2 35H0V18.99L18.99 0H35V2H20L2 20V35ZM14.7 0L0 14.7V0H14.7ZM6.39 6.39V0.88L0.88 6.39H6.39Z'/%3E%3C/svg%3E") 0 0,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 35 35' fill='%23e2ded3'%3E%3Cpath fill-rule='evenodd' transform='rotate(90 17.5 17.5)' d='M2 35H0V18.99L18.99 0H35V2H20L2 20V35ZM14.7 0L0 14.7V0H14.7ZM6.39 6.39V0.88L0.88 6.39H6.39Z'/%3E%3C/svg%3E") 100% 0,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 35 35' fill='%23e2ded3'%3E%3Cpath fill-rule='evenodd' transform='rotate(270 17.5 17.5)' d='M2 35H0V18.99L18.99 0H35V2H20L2 20V35ZM14.7 0L0 14.7V0H14.7ZM6.39 6.39V0.88L0.88 6.39H6.39Z'/%3E%3C/svg%3E") 0 100%,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 35 35' fill='%23e2ded3'%3E%3Cpath fill-rule='evenodd' transform='rotate(180 17.5 17.5)' d='M2 35H0V18.99L18.99 0H35V2H20L2 20V35ZM14.7 0L0 14.7V0H14.7ZM6.39 6.39V0.88L0.88 6.39H6.39Z'/%3E%3C/svg%3E") 100% 100%;
+  }
+  /* drawn for 1200 x 700, where 1rem is 16px: it grows and shrinks with the window */
+  html { font-size: min(100vw / 75, (100vh - 8.75vw) / 37.2); background: var(--ground); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; height: 100vh; overflow: hidden; color: var(--ink); font: 1rem/1.4 var(--text); -webkit-font-smoothing: antialiased; cursor: default; user-select: none; }
+  h1, h2, p, ol { margin: 0; padding: 0; }
+  input, button { font: inherit; }
+  :focus-visible { outline: .13rem solid var(--blue); outline-offset: .13rem; border-radius: .25rem; }
+
+  /* ---- the slate: its pattern behind, its frame in front, cut in two so that it keeps its shape in any window */
+  html::before { content: ""; position: fixed; inset: 0; z-index: -1; background: url("../docs/img/Sheikah%20Slate%20-%20Background.png") center / cover; }
+  /* its scan lines, over all of the page and under the frame, from one stone bar to the other.
+     The picture is 1945 x 927 and the lines in it 1920 x 913: the rest is empty. */
+  html::after { content: ""; position: fixed; inset: var(--edge) 0; z-index: 1; pointer-events: none; opacity: .35;
+    background: url("../docs/img/Scan%20Lines.png") 50% 0 / 101.302% 101.533% no-repeat; }
+  body::before, body::after { content: ""; position: fixed; left: 0; width: 100%; z-index: 2; pointer-events: none;
+    background: url("../docs/img/Sheikah%20-%20Frame%20Art.png") no-repeat; background-size: 106.823% auto; }
+  body::before { top: 0; aspect-ratio: 1920 / 540; background-position: 54.198% 8.756%; }
+  body::after { bottom: 0; aspect-ratio: 1920 / 340; background-position: 54.198% 93.655%; }
+  /* its light, which breathes while it works */
+  .light { position: fixed; inset: var(--edge) 0; pointer-events: none; opacity: 0; transition: opacity .8s;
+    box-shadow: inset 0 0 9rem 1rem rgba(60, 211, 252, .3); }
+  .working .light { opacity: 1; animation: breathe 3.2s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .35; } }
+
+  .page { display: flex; flex-direction: column; width: 64.75rem; height: 100vh; margin: 0 auto; padding: calc(var(--edge) + 1.3rem) 0 calc(var(--edge) + .8rem); }
+  header { position: relative; margin-bottom: 1.6rem; }
+  h1 { font: 400 2.65rem/1.05 var(--title); color: #fff; text-shadow: 0 0 1.25rem #000, 0 0 .88rem rgba(226, 222, 211, .45); white-space: nowrap; }
+  h1 span { margin: 0 .3em; font: 400 .7em/1 var(--text); vertical-align: .08em; }
+  header p { margin-top: .4rem; color: var(--soft); }
+  .cols { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 25.5rem; gap: 2.75rem; align-items: start; }
+
+  /* a title between the slate's two ornaments */
+  h2 { display: flex; align-items: center; gap: .75rem; font: italic 500 1.5rem/1.25 var(--text); color: #fff; text-shadow: var(--glow); }
+  h2::before, h2::after { content: ""; flex: none; width: 2.5rem; height: 1.25rem; background: var(--ornament) center / contain no-repeat; filter: drop-shadow(0 0 .31rem #4fc0ff); }
+  h2::after { transform: scaleX(-1); }
+
+  /* the kit's box: dark, with a thin line inside its edge */
+  .link, .lang, .btn, .panel, .bad .mark, input, dialog { border: .19rem solid transparent; border-radius: .31rem; background: var(--scrim) border-box; box-shadow: inset 0 0 0 1px var(--line); }
+  .top { position: absolute; right: 0; bottom: -.95rem; display: flex; gap: .5rem; }  /* (under the frame's big ring) */
+  .link { display: flex; align-items: center; gap: .5rem; padding: .19rem .8rem; color: var(--tan); font-weight: 500; font-size: .94rem; cursor: pointer; }
+  .link:hover { color: #fff; box-shadow: inset 0 0 0 1px rgba(226, 222, 211, .7); }
+  .link svg { width: 1.13rem; height: 1.13rem; fill: currentColor; }
+  .lang { display: flex; padding: .19rem; }
+  .lang button { border: 0; border-radius: .13rem; background: none; color: var(--soft); font: 500 .94rem var(--text); padding: .38rem .8rem; cursor: pointer; }
+  .lang button:hover { color: var(--tan); }
+  .lang button[aria-pressed=true] { background: rgba(226, 222, 211, .3); color: #fff; }
+
+  /* ---- the steps */
+  .rows { display: grid; gap: .25rem; margin-top: .8rem; list-style: none; }
+  .row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: .9rem; align-items: center; min-height: 4.6rem; padding: .3rem .63rem .3rem .9rem; background: var(--slab); transition: background .3s; }
+  .name { color: #fff; font-size: 1.06rem; font-weight: 500; font-style: italic; line-height: 1.3; }
+  .desc { color: var(--soft); font-size: .88rem; line-height: 1.35; }
+  .desc.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bad .desc { color: var(--warn); }
+  .wait { background: rgba(102, 100, 93, .1); }
+  .wait > div { opacity: .5; }
+  /* the step at work: the game's cursor on it, and a line for how far it is */
+  .row::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .15s;
+    border: 1px solid var(--tan); box-shadow: 0 0 .5rem .13rem rgba(227, 227, 200, .6);
+    background: linear-gradient(135deg, var(--tan) 50%, transparent 51%) 0 0, linear-gradient(225deg, var(--tan) 50%, transparent 51%) 100% 0,
+                linear-gradient(45deg, var(--tan) 50%, transparent 51%) 0 100%, linear-gradient(315deg, var(--tan) 50%, transparent 51%) 100% 100%;
+    background-size: .56rem .56rem; background-repeat: no-repeat; }
+  .work { background: rgba(226, 222, 211, .16); }
+  .work::after { opacity: 1; }
+  .far { display: none; position: relative; height: 1rem; margin-top: .1rem; }
+  .work .far { display: block; }
+  .far::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: .13rem; margin-top: -.06rem; background: linear-gradient(90deg, var(--blue) var(--at, 0%), var(--line) 0); }
+
+  /* a pin of the slate's map for each step: off, then lit once it is done. (Lit, its picture has its light around it: 60
+     wide, for 34 when it is off, so 13 more on each side at the same scale. Off, it is a thin shade: four of it, to be
+     seen on the slate.) */
+  .row { --on: url("../docs/img/Pin%20Red%20On.png"); --off: url("../docs/img/Pin%20Red%20Off.png"); }
+  [data-step=files] { --on: url("../docs/img/Pin%20Blue%20On.png"); --off: url("../docs/img/Pin%20Blue%20Off.png"); }
+  [data-step=program] { --on: url("../docs/img/Pin%20Yellow%20On.png"); --off: url("../docs/img/Pin%20Yellow%20Off.png"); }
+  [data-step=world] { --on: url("../docs/img/Pin%20Green%20On.png"); --off: url("../docs/img/Pin%20Green%20Off.png"); }
+  .mark { position: relative; display: grid; place-items: center; width: 1.875rem; height: 1.875rem; margin-right: .15rem; font: 700 1.06rem/1 var(--text); }
+  .mark::before { content: ""; position: absolute; inset: 0; background: center / contain no-repeat; background-image: var(--off), var(--off), var(--off), var(--off); }
+  .mark::after { content: ""; position: absolute; inset: -38.24%; background: var(--on) center / contain no-repeat; opacity: 0; }
+  .done .mark::before { opacity: 0; }
+  .done .mark::after { opacity: 1; animation: lit .5s ease-out; }
+  @keyframes lit { from { filter: brightness(2.5); transform: scale(1.5); } }
+  .work .mark::after { opacity: .5; animation: load 1.8s ease-in-out infinite; }
+  @keyframes load { from, to { opacity: .1; } 50% { opacity: 1; } }
+  .bad .mark { box-shadow: inset 0 0 0 1px var(--warn); color: var(--warn); }
+  .bad .mark::before { content: "!"; position: static; background: none; }
+
+  .btn { color: var(--tan); font-weight: 500; font-style: italic; font-size: 1.06rem; line-height: 1; height: 3rem; padding: 0 1.1rem; cursor: pointer; white-space: nowrap; transition: background .2s, box-shadow .2s; }
+  .btn:hover { background-color: rgba(0, 0, 0, .75); box-shadow: inset 0 0 0 1px rgba(226, 222, 211, .7); }
+  .btn:active { transform: scale(.98); }
+  .btn.small { height: 2.4rem; padding: 0 .8rem; font-size: .94rem; }
+  .btn.main { background-color: rgba(10, 60, 92, .75); color: var(--pale); box-shadow: inset 0 0 0 1px var(--blue), 0 0 .5rem rgba(79, 192, 255, .6); }
+  .btn.main:hover { background-color: rgba(12, 82, 122, .85); color: #fff; box-shadow: inset 0 0 0 1px var(--blue), var(--glow); }
+  .btn:disabled { color: var(--soft); background: var(--scrim) border-box; box-shadow: inset 0 0 0 1px var(--line); opacity: .6; cursor: default; transform: none; }
+  .text { padding: 0; border: 0; background: none; color: var(--blue); text-decoration: underline; text-underline-offset: .19rem; cursor: pointer; }
+  .text:hover { color: var(--pale); }
+
+  .act { display: flex; align-items: center; gap: 1.1rem; min-height: 3rem; margin-top: 1.1rem; }
+  .act > div { font-size: .94rem; }
+  .act .btn { min-width: 10rem; }
+  #say.bad, #note.bad { color: var(--warn); }
+  .also { display: flex; gap: 1.2rem; margin-top: .2rem; }
+
+  /* ---- the room */
+  .panel { background-color: rgba(4, 5, 14, .72); padding: 1rem 1.2rem 1.15rem; }
+  .field { display: grid; grid-template-columns: 7.2rem minmax(0, 1fr); align-items: center; margin-top: .5rem; color: #fff; font-weight: 500; font-style: italic; }
+  .field:first-of-type { margin-top: .9rem; }
+  input { min-width: 0; height: 2.6rem; padding: 0 .63rem; color: var(--ink); font-weight: 500; user-select: text; }
+  input::placeholder { color: rgba(233, 225, 209, .45); font-weight: 400; }
+  input:hover { box-shadow: inset 0 0 0 1px rgba(226, 222, 211, .6); }
+  .links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .7rem; margin: .85rem 0 1rem; }
+  .links label { display: grid; gap: .3rem; color: #fff; font-size: .94rem; font-weight: 500; font-style: italic; cursor: pointer; }
+  /* the kit's two-way switch; a shrine's blue once it is on */
+  .switch { appearance: none; position: relative; width: 100%; height: 2.4rem; margin: 0; padding: 0; cursor: pointer; }
+  .switch::before, .switch::after { position: absolute; top: .19rem; bottom: .19rem; width: calc(50% - .19rem); display: grid; place-items: center; border-radius: .13rem; font: 500 .88rem var(--text); }
+  .switch::before { content: "OFF"; left: .19rem; background: rgba(226, 222, 211, .26); color: var(--tan); transition: transform .15s; }
+  .switch::after { content: "ON"; right: .19rem; color: rgba(233, 225, 209, .6); }
+  .switch:checked::before { content: "ON"; transform: translateX(100%); background: rgba(60, 211, 252, .28); color: #fff; text-shadow: var(--glow); box-shadow: inset 0 0 0 1px var(--blue), 0 0 .5rem rgba(79, 192, 255, .55); }
+  .switch:checked::after { content: "OFF"; right: auto; left: .19rem; }
+  #play { width: 100%; height: 3.4rem; font-size: 1.25rem; }
+  .note { margin-top: .75rem; color: var(--soft); font-size: .88rem; }
+
+  footer { display: flex; gap: 1.2rem; color: rgba(233, 225, 209, .55); font-size: .81rem; }
+  footer .text { color: inherit; }
+  footer .text:hover { color: var(--tan); }
+
+  /* the game's question: what it does, and two answers, with the cursor on one of them */
+  dialog { width: 34rem; padding: 2.5rem 3rem 2.3rem; background-color: rgba(4, 5, 14, .94); color: var(--ink); text-align: center; }
+  dialog::before { content: ""; position: absolute; inset: .5rem; pointer-events: none; background: var(--corners); background-size: 2.2rem; background-repeat: no-repeat; }
+  dialog::backdrop { background: rgba(5, 6, 16, .6); }
+  dialog p { font-size: 1.13rem; font-weight: 500; font-style: italic; }
+  dialog div { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin-top: 1.5rem; }
+  dialog .btn:hover, dialog:not(:has(.btn:hover)) .btn:focus { outline: none; background-color: rgba(226, 222, 211, .16); box-shadow: inset 0 0 0 1px var(--tan), var(--cursor); }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="light"></div>
+<div class="page">
+  <header>
+    <div><h1>Breath of the Wild<span>&times;</span>Archipelago</h1><p><span id="intro" data-t="intro"></span><button type="button" class="text" id="newer" data-open="release" hidden></button></p></div>
+    <div class="top">
+      <button type="button" class="link" data-open="yaml" data-t="yaml"></button>
+      <button type="button" class="link" data-open="github"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>GitHub</button>
+      <div class="lang" role="group" aria-label="Language / Langue">
+        <button type="button" data-lang="en" lang="en">English</button><button type="button" data-lang="fr" lang="fr">Français</button>
+      </div>
+    </div>
+  </header>
+  <div class="cols">
+    <main>
+      <h2 data-t="installation"></h2>
+      <ol class="rows" id="rows"></ol>
+      <div class="act"><button type="button" class="btn main" id="go"></button>
+        <div><p id="say" role="status"></p>
+          <div class="also" id="also"><button type="button" class="text" id="again" data-t="again"></button><button type="button" class="text" id="remove" data-t="remove"></button></div></div></div>
+    </main>
+    <form class="panel" id="room" autocomplete="off">
+      <h2 data-t="room"></h2>
+      <label class="field"><span data-t="server"></span><input id="server" maxlength="120" placeholder="archipelago.gg:38281" spellcheck="false"></label>
+      <label class="field"><span data-t="slot"></span><input id="slot" maxlength="60" placeholder="Player" spellcheck="false"></label>
+      <label class="field"><span data-t="password"></span><input id="password" type="password" maxlength="60" autocomplete="off"></label>
+      <div class="links"></div>
+      <button class="btn" id="play" data-t="play"></button>
+      <p class="note" id="note"></p>
+    </form>
+  </div>
+  <footer><span id="version"></span><button type="button" class="text" data-open="licenses" data-t="licenses"></button><span data-t="fan"></span></footer>
+</div>
+<dialog id="ask"><p data-t="ask_remove"></p><div><button type="button" class="btn" id="no" data-t="keep" autofocus></button><button type="button" class="btn" id="yes" data-t="remove"></button></div></dialog>
+
+<script>
+"use strict";
+const STEPS = ["game", "files", "program", "world"], LINKS = ["deathlink", "traplink", "ringlink"];
+// when each of tools/build_overlay.py's steps started, in seconds, once: how far the line is
+const STARTS = [0, 1, 1.2, 4.4, 29, 29.5, 32.5, 32.7, 32.8, 32.9, 33.1, 34.6, 49.4, 80];
+
+// Every word of it. steps: each step's name, then what its row says for each word of install.py's look. problems: what
+// install.py's Problem says. work: the names tools/build_overlay.py gives its steps (in English, they are used as is).
+const TEXT = {
+  en: {
+    intro: "Puts the mod in your Savage Wind, then starts the game in your room.",
+    yaml: "Make a YAML", installation: "Installation", room: "Your room", server: "Server", slot: "Slot name", password: "Password", no_password: "If it has one", play: "Play",
+    licenses: "Licenses", fan: "A fan project, not affiliated with Nintendo.",
+    steps: {
+      game: ["Savage Wind", {choose: "Choose the folder that has savagewind.exe.", no_program: "There is no savagewind.exe in this folder.",
+        no_version: "This isn't a Savage Wind release: its sw-manifest.txt is missing.",
+        version: s => `This is Savage Wind ${s.have}. The mod is made for ${s.want}.`,
+        not_set_up: "Its game files aren't set up yet: do it in Savage Wind, then come back."}],
+      files: ["Changed game files", {make: "Made on this PC from your own game: 2.3 GB, a few minutes.",
+        remake: s => `Made by version ${s.made_by}: they have to be made again.`, off: "Made, but Savage Wind doesn't read them yet.", made: "Ready."}],
+      program: ["Savage Wind's program", {change: "The mod goes into your savagewind.exe. The original is kept.",
+        rechange: "It has an earlier version of the mod.", changed: "It has the mod. The original is kept.",
+        own: "Your own build, with the mod in it: left as it is.",
+        unknown: s => `The launcher doesn't know this savagewind.exe: put the one of Savage Wind ${s.want} back.`}],
+      world: ["World for Archipelago", {optional: "Only to generate or host a seed. Choose Archipelago's folder, or leave it.",
+        install: "Goes into Archipelago.", installed: "It is in Archipelago."}],
+    },
+    waits: "Waits for Savage Wind.", choose: "Choose", change: "Change",
+    go: {choose: "Choose the folder", version: s => `Get ${s.want}`, not_set_up: "Open Savage Wind", unknown: "Check again",
+         install: "Install", update: "Update", working: "Installing…"},
+    working: "You can leave this window aside.", first: "Your saves aren't touched.", ready: "The mod is in place.",
+    again: "Install again", remove: "Remove the mod", keep: "Keep it",
+    ask_remove: "The original Savage Wind comes back, and the changed game files are deleted. Your saves stay.",
+    removed: "The mod is out. Savage Wind is as it was.",
+    note: "A new seed needs a new game. Leave the server empty to connect later, in the game (F1).", wait_install: "Install the mod first.",
+    started: "The game is starting…", newer: v => `Version ${v} is out: get it`, closing: "Still installing. Close again to stop: nothing gets broken.",
+    links: {deathlink: "When one of you dies, everyone does.", traplink: "A trap one of you gets, everyone gets.", ringlink: "Rupees won and lost are shared."},
+    problems: {no_program: "There is no savagewind.exe in this folder.", no_archipelago: "This isn't Archipelago's folder.",
+      running: "Savage Wind is open: close it, then try again.", no_room: p => `This disk needs ${p.need} GB free.`,
+      read_only: "Windows doesn't let the launcher write in this folder. Move Savage Wind somewhere else, to your Documents for example.",
+      damaged: "The launcher's file is damaged: download it again.", taken: "The changed savagewind.exe is gone. If your antivirus took it, allow it, then install again.",
+      tool: p => `The game files couldn't be made: ${p.detail}`, stopped: "Stopped.", world_held: "Close Archipelago, then try again.",
+      no_original: "The original savagewind.exe isn't in this folder.", characters: "The server, the slot name or the password has a character it can't have.",
+      no_slot: "Type your slot name: the name in your YAML.", web_page: "That is a web page. Take the address it shows, like archipelago.gg:38281.",
+      other: p => p.detail, log: "See the details"},
+    work: {},
+  },
+  fr: {
+    intro: "Met le mod dans ton Savage Wind, puis lance le jeu dans ta partie.",
+    yaml: "Faire un YAML", installation: "Installation", room: "Ta partie", server: "Serveur", slot: "Nom du slot", password: "Mot de passe", no_password: "S'il y en a un", play: "Jouer",
+    licenses: "Licences", fan: "Projet de fan, sans lien avec Nintendo.",
+    steps: {
+      game: ["Savage Wind", {choose: "Choisis le dossier où se trouve savagewind.exe.", no_program: "Il n'y a pas de savagewind.exe dans ce dossier.",
+        no_version: "Ce n'est pas un Savage Wind officiel : il manque sw-manifest.txt.",
+        version: s => `C'est Savage Wind ${s.have}. Le mod est fait pour la ${s.want}.`,
+        not_set_up: "Ses fichiers du jeu ne sont pas prêts : fais-le dans Savage Wind, puis reviens."}],
+      files: ["Fichiers du jeu modifiés", {make: "Faits sur ce PC à partir de ton jeu : 2,3 Go, quelques minutes.",
+        remake: s => `Faits par la version ${s.made_by} : il faut les refaire.`, off: "Faits, mais Savage Wind ne les lit pas encore.", made: "Prêts."}],
+      program: ["Programme de Savage Wind", {change: "Le mod va dans ton savagewind.exe. L'original est gardé.",
+        rechange: "Il contient une version plus ancienne du mod.", changed: "Il contient le mod. L'original est gardé.",
+        own: "Ta propre version, avec le mod dedans : laissée telle quelle.",
+        unknown: s => `Le launcher ne connaît pas ce savagewind.exe : remets celui de Savage Wind ${s.want}.`}],
+      world: ["Monde pour Archipelago", {optional: "Seulement pour générer ou héberger. Choisis le dossier d'Archipelago, ou laisse.",
+        install: "Va dans Archipelago.", installed: "Il est dans Archipelago."}],
+    },
+    waits: "Attend Savage Wind.", choose: "Choisir", change: "Changer",
+    go: {choose: "Choisir le dossier", version: s => `Télécharger la ${s.want}`, not_set_up: "Ouvrir Savage Wind", unknown: "Revérifier",
+         install: "Installer", update: "Mettre à jour", working: "Installation…"},
+    working: "Tu peux laisser cette fenêtre de côté.", first: "Tes sauvegardes ne sont pas touchées.", ready: "Le mod est en place.",
+    again: "Réinstaller", remove: "Retirer le mod", keep: "Le garder",
+    ask_remove: "Le Savage Wind d'origine revient et les fichiers modifiés sont supprimés. Tes sauvegardes restent.",
+    removed: "Le mod est retiré. Savage Wind est comme avant.",
+    note: "Nouvelle seed, nouvelle partie. Laisse le serveur vide pour te connecter plus tard, dans le jeu (F1).", wait_install: "Installe d'abord le mod.",
+    started: "Le jeu se lance…", newer: v => `La version ${v} est sortie : la télécharger`, closing: "Installation en cours. Ferme encore pour l'arrêter : rien ne sera cassé.",
+    links: {deathlink: "Quand l'un de vous meurt, tout le monde meurt.", traplink: "Un piège reçu par l'un, tout le monde le reçoit.", ringlink: "Les rubis gagnés et perdus sont partagés."},
+    problems: {no_program: "Il n'y a pas de savagewind.exe dans ce dossier.", no_archipelago: "Ce n'est pas le dossier d'Archipelago.",
+      running: "Savage Wind est ouvert : ferme-le, puis réessaie.", no_room: p => `Il faut ${p.need} Go libres sur ce disque.`,
+      read_only: "Windows empêche le launcher d'écrire dans ce dossier. Déplace Savage Wind, par exemple dans tes Documents.",
+      damaged: "Le fichier du launcher est abîmé : télécharge-le à nouveau.", taken: "Le savagewind.exe modifié a disparu. Si ton antivirus l'a pris, autorise-le, puis réinstalle.",
+      tool: p => `Les fichiers du jeu n'ont pas pu être faits : ${p.detail}`, stopped: "Arrêté.", world_held: "Ferme Archipelago, puis réessaie.",
+      no_original: "Le savagewind.exe d'origine n'est pas dans ce dossier.", characters: "Le serveur, le nom du slot ou le mot de passe contient un caractère interdit.",
+      no_slot: "Écris le nom de ton slot : le nom dans ton YAML.", web_page: "C'est une page web. Prends l'adresse qu'elle affiche, comme archipelago.gg:38281.",
+      other: p => p.detail, log: "Voir les détails"},
+    work: {"the title and loading screens": "les écrans de titre et de chargement", "the Archipelago Item": "l'objet Archipelago",
+      "the chests, the Koroks, the shrines, the Divine Beasts": "les coffres, les Korogus, les sanctuaires, les Créatures divines",
+      "the shops": "les boutiques", "the runes": "les modules", "the quests and minigames": "les quêtes et les mini-jeux",
+      "the items' arrival, the traps": "l'arrivée des objets, les pièges", "the quest log": "le journal de quêtes",
+      "the stables' rumor books": "les carnets des relais", "the map tracker's icons": "les icônes de la carte",
+      "your own items' look-alikes": "l'apparence de tes objets", "the maps, and what each check shows": "les cartes, et ce que montre chaque check",
+      "the Koroks' pictures": "les photos des Korogus"},
+  },
+};
+
+const $ = id => document.getElementById(id);
+const el = (tag, set = {}, ...kids) => { const e = Object.assign(document.createElement(tag), set); e.append(...kids); return e; };
+// (a version's name stays in one piece)
+const put = (words, with_) => (typeof words === "function" ? words(with_) : words).replace(/(\d-)(?=[a-z])/g, "$1\u2060");
+let lang = location.hash.slice(1) in TEXT ? location.hash.slice(1) : "en", have = null, work = null, newer = "", told = null;  // told: the last thing to say, {words(TEXT), bad, log, room}
+const T = () => TEXT[lang];
+
+// a folder, short enough for its row: its drive, and its end
+function short(path) {
+  const parts = path.split("\\");
+  while (parts.join("\\").length > 52 && parts.length > 3) parts.splice(1, parts[1] === "…" ? 2 : 1, "…");
+  return parts.join("\\");
+}
+
+function row(step) {
+  const [state, word] = work && work.step === step ? ["work", ""] : have ? have.steps[step] : ["wait", "wait"], [name, words] = T().steps[step];
+  const folder = {game: "savage_wind", world: "archipelago"}[step], chosen = have && folder && have[folder];
+  let desc = word === "found" || word === "installed" ? "" : word === "wait" ? T().waits : put(words[word] || "", have);
+  if (state === "work") desc = work.what ? `${work.at} / ${work.of} : ${T().work[work.what] || work.what}` : "";
+  const what = el("div", {}, el("div", {className: "name", textContent: name}));
+  if (chosen && (word === "found" || step === "world")) what.append(el("div", {className: "desc path", textContent: short(chosen), title: chosen}));
+  if (desc && !(step === "world" && chosen)) what.append(el("div", {className: "desc", textContent: desc}));
+  what.append(el("div", {className: "far"}));
+  const li = el("li", {className: `row ${state}`}, el("span", {className: "mark"}), what);
+  li.dataset.step = step;
+  if (folder && have) li.append(el("button", {type: "button", className: "btn small", textContent: chosen ? T().change : T().choose, disabled: !!work, onclick: () => ask("choose", folder)}));
+  return li;
+}
+
+// what the big button does now
+function next() {
+  if (!have || work) return ["working", null];
+  const [state, word] = have.steps.game;
+  if (state !== "done") return word === "version" ? ["version", () => pywebview.api.open("savage_wind")] :
+    word === "not_set_up" ? ["not_set_up", () => pywebview.api.open("setup")] : ["choose", () => ask("choose", "savage_wind")];
+  if (have.steps.program[0] === "bad") return ["unknown", () => ask("look")];
+  if (STEPS.every(s => have.steps[s][0] !== "todo")) return [null, null];
+  return [have.steps.files[1] === "remake" || have.steps.program[1] === "rechange" ? "update" : "install", () => ask("install")];
+}
+
+function draw() {
+  document.documentElement.lang = lang;
+  document.body.classList.toggle("working", !!work);
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = T()[e.dataset.t];
+  for (const b of document.querySelectorAll("[data-lang]")) b.setAttribute("aria-pressed", b.dataset.lang === lang);
+  for (const l of LINKS) $(l).parentNode.title = T().links[l];
+  $("password").placeholder = T().no_password;
+  // (a row is changed only when what it says does: the marks light up once)
+  STEPS.forEach((step, i) => { const li = row(step), old = $("rows").children[i];
+    if (!old) $("rows").append(li); else if (old.outerHTML.replace(/ style="[^"]*"/g, "") !== li.outerHTML) old.replaceWith(li); });
+  slide();
+  const [word, does] = next(), ready = !!have && have.ready && !work;
+  $("go").hidden = !word; $("go").disabled = !does; $("go").onclick = does;
+  $("go").textContent = word ? put(T().go[word], have) : ""; $("go").classList.toggle("main", !ready);
+  $("again").hidden = !ready; $("remove").hidden = !have || !have.removable || !!work;
+  $("also").hidden = $("again").hidden && $("remove").hidden;
+  $("play").disabled = !ready; $("play").classList.toggle("main", ready);
+  // (what is told is under the button it answers)
+  $("say").textContent = work ? T().working : ready ? T().ready : word === "install" ? T().first : "";
+  $("note").textContent = ready ? T().note : T().wait_install;
+  $("say").classList.remove("bad"); $("note").classList.remove("bad");
+  if (told) { const where = $(told.room ? "note" : "say"); where.textContent = told.words(T()); where.classList.toggle("bad", !!told.bad); }
+  if (told && told.log) $("say").append(" ", el("button", {type: "button", className: "text", textContent: T().problems.log, onclick: () => pywebview.api.open("log")}));
+  if (have) $("version").textContent = have.version;
+  if (newer) $("newer").textContent = T().newer(newer);
+  $("newer").hidden = !newer; $("intro").hidden = !!newer;
+}
+
+// how far it is: at the step's start, then on its way to the next one's, slower as it gets close
+function slide() {
+  if (!work) return;
+  const far = document.querySelector(".work .far"), known = work.of === STARTS.length - 1;
+  const [from, to] = known ? [STARTS[work.at - 1], STARTS[work.at]] : [work.at - 1, work.at];
+  const gone = 1 - Math.exp(-1.5 * (performance.now() - work.since) / 1000 / Math.max(1, known ? to - from : 5));
+  if (far) far.style.setProperty("--at", `${100 * (from + (to - from) * gone) / (known ? STARTS.at(-1) : work.of)}%`);
+}
+setInterval(slide, 100);
+
+// everything asked of launcher.py: what comes back is where each step is at, and what went wrong
+async function ask(what, ...args) {
+  told = null;
+  if (what === "install") work = {step: "files", at: 1, of: 13, what: "", since: performance.now()};
+  draw();
+  const was = have;
+  have = await pywebview.api[what](...args);
+  if (what === "install") work = null;
+  const p = have.problem;
+  if (p) told = {words: T => put(T.problems[p.why] || T.problems.other, p), bad: true, log: p.why === "tool", room: what === "play"};
+  if (was && was.savage_wind !== have.savage_wind) await fill();
+  draw();
+  return !p;
+}
+function progress([step, at, of, what]) { work = {step, at, of, what, since: performance.now()}; draw(); }
+function tell(this_, seconds) { told = this_; draw(); setTimeout(() => { if (told === this_) { told = null; draw(); } }, seconds * 1000); }
+function closing() { tell({words: T => T.closing, bad: true}, 6); }
+
+async function fill(room) {
+  room = room || await pywebview.api.room();
+  for (const k of ["server", "slot", "password"]) if (k in room) $(k).value = room[k];
+  for (const l of LINKS) if (l in room) $(l).checked = room[l];
+}
+
+for (const l of LINKS) document.querySelector(".links").append(el("label", {}, {deathlink: "DeathLink", traplink: "TrapLink", ringlink: "RingLink"}[l], el("input", {type: "checkbox", role: "switch", id: l, className: "switch"})));
+for (const b of document.querySelectorAll("[data-open]")) b.onclick = () => pywebview.api.open(b.dataset.open);
+for (const b of document.querySelectorAll("[data-lang]")) b.onclick = () => { lang = b.dataset.lang; draw(); pywebview.api.speak(lang); };
+$("again").onclick = () => ask("install", true);
+$("remove").onclick = () => $("ask").showModal();
+$("no").onclick = () => $("ask").close();
+$("yes").onclick = async () => { $("ask").close(); if (await ask("remove")) tell({words: T => T.removed}, 8); };
+// (a room page's link pasted as the server: it has the slot name and the password too)
+$("server").addEventListener("paste", async e => {
+  const link = e.clipboardData.getData("text").trim();
+  if (!link.startsWith("archipelago://")) return;
+  e.preventDefault();
+  const room = await pywebview.api.room_of(link);
+  if (room) fill(room);
+});
+$("room").onsubmit = async e => {
+  e.preventDefault();
+  if ($("play").disabled) return;
+  const room = Object.fromEntries([...["server", "slot", "password"].map(k => [k, $(k).value]), ...LINKS.map(l => [l, $(l).checked])]);
+  if (await ask("play", room)) tell({words: T => T.started, room: true}, 8);
+};
+// (back from Savage Wind, or from its folder: what changed there)
+addEventListener("focus", () => { if (have && !work && !told) ask("look"); });
+addEventListener("pywebviewready", async () => {
+  const first = await pywebview.api.look();
+  lang = first.language; have = first;
+  await fill(); draw();
+  newer = await pywebview.api.newer(); draw();
+});
+draw();
+</script>
+</body>
+</html>

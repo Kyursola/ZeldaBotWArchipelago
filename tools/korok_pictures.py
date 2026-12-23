@@ -18,13 +18,14 @@ from world import locations
 NAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "korok_pictures.json")
 WIKI = "https://www.zeldadungeon.net/wiki/images"
 WIDTH = 480  # (the stored picture: sharp at the hover panel's size; ~40 KB each)
+ENOUGH = 12  # (that many not fetched: the wiki, or the network, isn't there)
 
 
 def fetch(name):
     """a wiki's file: the full screenshot, shrunk here (their thumbnails are only 200 wide)"""
     h = hashlib.md5(name.encode()).hexdigest()  # (MediaWiki's folders: the file name's md5)
     ask = urllib.request.Request(f"{WIKI}/{h[0]}/{h[:2]}/{name}", headers={"User-Agent": "BotW-AP"})
-    with urllib.request.urlopen(ask, timeout=30) as r:
+    with urllib.request.urlopen(ask, timeout=15) as r:
         pic = Image.open(io.BytesIO(r.read())).convert("RGB")
     if pic.width > WIDTH:
         pic = pic.resize((WIDTH, round(WIDTH * pic.height / pic.width)), Image.LANCZOS)
@@ -51,15 +52,19 @@ def main(sw, log=print):
     failed = []
 
     def save(path):
+        if len(failed) >= ENOUGH:
+            return False
         try:
             fetch(pictures[path]).save(path + ".part", "JPEG", quality=90)
             os.replace(path + ".part", path)
+            return True
         except Exception as e:  # (one missing picture is no reason to stop Set up)
             failed.append(f"{pictures[path]}: {e}")
+            return False
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(save, todo))
+        fetched = sum(pool.map(save, todo))
     if todo:
-        log(f"Korok pictures: {len(todo) - len(failed)} fetched" + (f", {len(failed)} not: {failed[0]}" if failed else ""))
+        log(f"Korok pictures: {fetched} fetched" + (f", {len(todo) - fetched} not: {failed[0]}" if failed else ""))
 
 
 if __name__ == "__main__":

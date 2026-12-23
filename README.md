@@ -84,22 +84,40 @@ You need:
 | | |
 |---|---|
 | **The game** | Your own dump of *Breath of the Wild* **1.9.0** for Switch. The DLC is optional |
-| **Savage Wind** | Version [**0.7.1-beta.1**](https://github.com/Revivedx/SavageWindRecomp/releases/tag/v0.7.1-beta.1), already set up with your game files and able to start. The mod isn't ready for 0.7.2 |
+| **Savage Wind** | Version [**0.7.1-beta.1**](https://github.com/Revivedx/SavageWindRecomp/releases/tag/v0.7.1-beta.1), or its [**BLSS fork**](https://github.com/Kyursola/SavageWindRecomp-BLSS/releases/tag/v0.7.1-beta.1-blss), already set up with your game files and able to start. The mod isn't ready for 0.7.2 |
 | **Archipelago** | [0.6.8 or later](https://github.com/ArchipelagoMW/Archipelago/releases), to generate and host. Not needed to join someone else's room |
-| **Python** | 3.11 or 3.12, used once to build the changed game files |
+
+**The BLSS fork** is the same Savage Wind with one more option, on by default: the *Bow Lift Smuggle Slide*, the speedrun
+glitch that version 1.8.0 of the game removed (**F1 &rsaquo; Gameplay**). The mod is the same on both, and no seed ever needs
+the glitch. Turn off **Check for updates** in Savage Wind Configuration: an update would put the official program back.
 
 > [!IMPORTANT]
-> This repository contains **no Nintendo files**. The changed game files (`ap_overlay`) are made on your computer from
-> your own dump. **Never share that folder.**
+> Neither this repository nor the launcher contains **any Nintendo file**. The changed game files (`ap_overlay`) are made on
+> your computer from your own dump. **Never share that folder.**
 
-Below, `<Savage Wind>` is the folder that holds `savagewind.exe`.
+### With the launcher
 
-**1. The game's program.** Take `savagewind-ap-0.7.1-beta.1.exe` from the [latest release](../../releases/latest), or
-[build it](#building-savagewindexe) yourself. Rename `<Savage Wind>/savagewind.exe` to `savagewind.stock.exe` to keep it,
-and put the new one in its place, named `savagewind.exe`.
+1. Take **`BotW-Archipelago-Launcher.exe`** from the [latest release](../../releases/latest) and open it (Windows 10 or 11).
+   Windows warns about programs it doesn't know yet: **More info &rsaquo; Run anyway**.
+2. Choose your Savage Wind folder, the official one or the BLSS fork's, if it isn't found by itself, and Archipelago's if
+   you generate or host.
+3. **Install.** It makes the changed game files (2.3 GB, a few minutes, with the Korok pictures it downloads), puts the mod
+   into your own `savagewind.exe`, whose original is kept, and the world into Archipelago.
+4. Type your room, or paste the link of your slot in the room's page as the server, then **Play**.
 
-**2. The changed game files.** Take **Source code (zip)** from the same release and unzip it. In its folder, with Savage Wind
-closed:
+To check: "ARCHIPELAGO" is under the logo on the title screen, and **F1** has an **Archipelago** page.
+
+**Updating the mod:** open the new launcher, **Update**. **Removing it:** **Remove the mod** puts Savage Wind back as it was;
+your saves stay. **Updating Savage Wind** puts its own program back, so wait until the mod is ready for the new version.
+
+### By hand
+
+This takes Python 3.11 or 3.12, and MSYS2 for the program. `<Savage Wind>` is the folder that holds `savagewind.exe`.
+
+**1. The game's program.** [Build it](#building-savagewindexe). Rename `<Savage Wind>/savagewind.exe` to
+`savagewind.stock.exe` to keep it, and put the new one in its place, named `savagewind.exe`.
+
+**2. The changed game files.** In this repository's folder, with Savage Wind closed:
 
 ```sh
 py -m venv .venv
@@ -107,22 +125,16 @@ py -m venv .venv
 .venv\Scripts\python tools/build_overlay.py "<Savage Wind>"
 ```
 
-It takes a few minutes, makes `<Savage Wind>/ap_overlay` and downloads the Korok pictures (about 35 MB).
-
 **3. Turn them on.** Add this line to `<Savage Wind>/launch-flags.txt` (make the file if there is none):
 
 ```
 SAVAGEWIND_ROMFS_OVERLAY=ap_overlay
 ```
 
-**4. The Archipelago world**, for whoever generates the seed: take `botwsw.apworld` from the release, and double-click it or
-copy it into Archipelago's `custom_worlds` folder.
+**4. The Archipelago world**, for whoever generates the seed: double-click `botwsw.apworld`, or copy it into Archipelago's
+`custom_worlds` folder.
 
-To check: start the game. "ARCHIPELAGO" is under the logo on the title screen, and **F1** has an **Archipelago** page.
-
-**Updating the mod:** do steps 1, 2 and 4 again with the new version. **Updating Savage Wind** puts its own program back,
-so wait until the mod is ready for the new version. **Removing the mod:** put `savagewind.stock.exe` back under its name
-and take the line out of `launch-flags.txt`.
+To remove it all, put `savagewind.stock.exe` back under its name and take the line out of `launch-flags.txt`.
 
 ---
 
@@ -132,9 +144,9 @@ and take the line out of `launch-flags.txt`.
    you choose; [`docs/generateur-yaml.html`](docs/generateur-yaml.html) is the same page, to use offline) or with
    Archipelago's own **Options Creator**.
 2. **Generate and host** the seed with Archipelago, as for any other game.
-3. **Connect**: in the game, **F1 &rsaquo; Archipelago**, fill in the server, the slot name and the password, then
-   **Connect**. With Archipelago installed, its Launcher's **Breath of the Wild Savage Wind** button starts the game, and a
-   click on your slot in the room's page starts it already in that room.
+3. **Connect**: the mod's launcher starts the game in your room. In the game, **F1 &rsaquo; Archipelago** does it too: fill in
+   the server, the slot name and the password, then **Connect**. With Archipelago installed, its Launcher's **Breath of the
+   Wild Savage Wind** button starts the game, and a click on your slot in the room's page starts it already in that room.
 4. **Start a new game.** Each seed needs its own.
 
 Link can't leave the Great Plateau before the Paraglider arrives. By default it is somewhere a player can reach early.
@@ -200,6 +212,7 @@ Breath of the Wild Savage Wind:
 |---|---|
 | [`worlds/botw/`](worlds/botw) | The Archipelago world: items, options, locations, logic, tests |
 | [`tools/`](tools) | Makes the location data and the overlay from your own game files |
+| [`launcher/`](launcher) | The launcher: its window, what it does, its tests, and what makes the `.exe` |
 | [`savagewind-archipelago.patch`](savagewind-archipelago.patch) | The changes to Savage Wind: client, tracker, item scenes, shops, region lock |
 | [`build.py`](build.py) | Makes `botwsw.apworld` from `worlds/botw` |
 
@@ -215,7 +228,26 @@ git apply --whitespace=nowarn "<this repository>/savagewind-archipelago.patch"
 make -j8 B=build/ap RELEASE=1 PGO=use LTO=thin build/ap/savagewind.exe
 ```
 
-The program is `build/ap/savagewind.exe`. It holds no game files.
+The program is `build/ap/savagewind.exe`. It holds no game files. For the BLSS fork, clone
+`https://github.com/Kyursola/SavageWindRecomp-BLSS.git` instead, with `--branch v0.7.1-beta.1-blss`: the same patch goes on it.
+
+### Building the launcher
+
+It carries what the mod changes in Savage Wind's program, not the program: that is worked out from an untouched Savage Wind
+0.7.1-beta.1 (as unzipped) and the program built above, without its debug data. The same two again for the BLSS fork.
+
+```sh
+strip --strip-debug -o savagewind-ap.exe build/ap/savagewind.exe       # in the MSYS2 shell, for each program
+```
+
+```sh
+.venv\Scripts\python -m pip install -r launcher/requirements.txt
+# dist/BotW-Archipelago-Launcher.exe
+.venv\Scripts\python launcher/build_launcher.py "<Savage Wind>" savagewind-ap.exe "<BLSS fork>" savagewind-blss-ap.exe
+.venv\Scripts\python launcher/build_launcher.py                       # again, when only the rest changed
+.venv\Scripts\python launcher/launcher.py                             # the launcher without its .exe
+.venv\Scripts\python -m unittest discover launcher
+```
 
 ### The world and its data
 
@@ -237,10 +269,14 @@ The program is `build/ap/savagewind.exe`. It holds no game files.
 - [Zelda Dungeon](https://www.zeldadungeon.net) for the Korok pictures and guides, [Map Genie](https://mapgenie.io),
   [Zelda Maps](https://zeldamaps.com/?game=BotW) and [IGN](https://www.ign.com/wikis/the-legend-of-zelda-breath-of-the-wild)
   for what each check takes.
-- For the look of the YAML page: [Zelda BOTW UI Kit](https://www.figma.com/community/file/965825767811358609) by Hunter
-  Paramore ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), [Hylia Serif](https://artsyomni.com/hyliaserif) by
-  Omni Jacala (free, not to be sold) and Roboto ([SIL OFL 1.1](docs/fonts/Roboto-LICENSE.txt)).
+- For the look of the launcher and of the YAML page:
+  [Zelda BOTW UI Kit](https://www.figma.com/community/file/965825767811358609) by Hunter Paramore
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), some of its drawings by way of
+  [zelda-hyrule-ui](https://github.com/chaos-xxl/zelda-hyrule-ui), [Hylia Serif](https://artsyomni.com/hyliaserif) by Omni
+  Jacala (free, not to be sold) and Roboto ([SIL OFL 1.1](docs/fonts/Roboto-LICENSE.txt)).
 
-The mod is under the [MIT License](LICENSE); the logo, the UI kit and the fonts above keep their own.
+The mod is under the [MIT License](LICENSE); the logo, the UI kit and the fonts above keep their own. The launcher has
+[oead](https://github.com/zeldamods/oead) and [evfl](https://github.com/zeldamods/evfl) in it, so its `.exe` as a whole is
+under the GPL, version 2 or later: its **Licenses** has every one.
 
 A fan project, not affiliated with or endorsed by Nintendo. *The Legend of Zelda* is a trademark of Nintendo.

@@ -1,0 +1,4 @@
+-r ../tools/requirements.txt
+bsdiff4
+pyinstaller
+pywebview
