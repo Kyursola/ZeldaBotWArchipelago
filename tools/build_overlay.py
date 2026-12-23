@@ -18,6 +18,7 @@ import own_items
 import quest_log
 import quest_rewards
 import real_rewards
+import rumor_books
 import rune_items
 import shop_sanity
 import strip_rewards
@@ -35,6 +36,7 @@ STEPS = [  # (each has a main(ov); in this order: one changes what those before 
     (quest_rewards, "the quests and minigames"),
     (give_trigger, "the items' arrival, the traps"),
     (quest_log, "the quest log"),
+    (rumor_books, "the stables' rumor books"),
     (map_icons, "the map tracker's icons"),
     (own_items, "your own items' look-alikes"),
 ]

@@ -267,6 +267,23 @@ class StartingRegions(Range):
     default = 1
 
 
+class StableRumors(OptionSet):
+    """The Rumor Mill books tell rumors of this seed, before their own text. There are 11: one in nine of the 15 stables
+    (Rito, Outskirt, Wetland, East Akkala, Lakeside, Woodland, South Akkala, Riverside, Highland), one in Kakariko Village
+    and one at Kara Kara Bazaar. Each gives one hint: exactly where one of your items is, in any world (it is noted as a
+    hint in the multiworld), or, every third book you read, who gives a long quest. Reading is free, a book never tells
+    what you already know, and says so when there is nothing left to tell. What they tell of (none: the books only have
+    their own text):
+    - Key Items: the runes, the champion powers, the Master Sword and whatever else opens the way (not the Paraglider)
+    - Equipment: the armor, the weapons, the bows, the shields and the horse gear
+    - Region Maps: the maps that open the regions (off by itself with Region Lock off)
+    - Long Quests: who gives a long quest, and where, those that hold something useful first (off by itself with Quests
+      off)"""
+    display_name = "Stable Rumors"
+    valid_keys = ("Key Items", "Equipment", "Region Maps", "Long Quests")
+    default = frozenset(valid_keys)
+
+
 # ---- filler and traps
 class FillerWeights(OptionCounter):
     """What the filler is made of: how often each kind comes up, compared with the others (0: never). Korok Seeds only
@@ -335,6 +352,7 @@ class BotWOptions(PerGameCommonOptions):
     rune_logic: RuneLogic
     region_lock: RegionLock
     starting_regions: StartingRegions
+    stable_rumors: StableRumors
     filler_weights: FillerWeights
     trap_percentage: TrapPercentage
     trap_weights: TrapWeights
@@ -350,7 +368,7 @@ GROUPS = [
                            HestuMaxPrice, KorokSeedsPerItem, Minigames, Compendium, BossSanity, LocationSanity, DLC, MasterMode]),
     OptionGroup("Shops", [ShopSanity, ShopTypes]),
     OptionGroup("World and Logic", [RandomizeRunesParaglider, EarlyParaglider, RandomizeSmallKeys, RegionLock,
-                                    StartingRegions, RuneLogic, MasterSwordHearts]),
+                                    StartingRegions, RuneLogic, MasterSwordHearts, StableRumors]),
     OptionGroup("Filler and Traps", [FillerWeights, TrapPercentage, TrapWeights]),
 ]
 

@@ -159,6 +159,8 @@
     clip-path: polygon(14% 48%, 0 64%, 38% 100%, 100% 20%, 86% 6%, 37% 70%); }
   .shops .n { line-height: 26px; }
   .shops label:has(input:not(:checked)) .n { color: var(--soft); font-weight: 400; }
+  .shops label:has(input:disabled), .shops input:disabled { cursor: default; }
+  .shops label:has(input:disabled) { opacity: .5; }
 
   summary { display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer; }
   summary::-webkit-details-marker { display: none; }
@@ -293,6 +295,7 @@ const TRAPS = [["Thunderstorm Trap", "Orage"], ["Midnight Trap", "Minuit"], ["Bl
 // what Hestu asks for his 35 slots: [price, how many slots cost it] (worlds/botw/data/locations.json)
 const HESTU = [[1, 3], [2, 3], [3, 3], [4, 1], [5, 3], [8, 2], [10, 5], [12, 2], [15, 5], [17, 2], [20, 1], [25, 2], [35, 1], [45, 1], [55, 1]];
 const SHOP_TYPES = ["Town Shops", "Beedle", "Kilton and Tech Labs", "Traveling Merchants"];
+const RUMORS = ["Key Items", "Equipment", "Region Maps", "Long Quests"];
 
 // ready-made sets of options (worlds/botw/options.py PRESETS): what they change from the defaults
 const PRESETS = {
@@ -308,7 +311,8 @@ const PRESETS = {
 
 // The options. t: toggle, c: choice (slide: on a slider), r: range, s: shop types, w: weights. cats: the categories of
 // checks it turns on.
-// share: a percentage of them. sub: shown under the one above, while when(state). Their words: TEXT.
+// share: a percentage of them. sub: shown under the one above, while when(state). needs: what a list's choice only
+// goes with. Their words: TEXT.
 const SECTIONS = [
   {id: "goal", options: [
     {key: "goal", t: "c", def: "calamity_ganon", choices: ["calamity_ganon", "divine_beasts", "triforce_hunt", "shrines", "memories"]},
@@ -335,7 +339,7 @@ const SECTIONS = [
     {key: "boss_sanity", t: "t", def: false, cats: ["Boss"]},
     {key: "location_sanity", t: "t", def: false, cats: ["Location"]},
     {key: "shop_sanity", t: "t", def: false, cats: ["Shop"]},
-    {key: "shop_types", t: "s", def: SHOP_TYPES.slice(0, 3), sub: true, when: s => s.shop_sanity},
+    {key: "shop_types", t: "s", of: SHOP_TYPES, def: SHOP_TYPES.slice(0, 3), sub: true, when: s => s.shop_sanity},
   ]},
   {id: "world", options: [
     {key: "region_lock", t: "t", def: false},
@@ -344,6 +348,7 @@ const SECTIONS = [
     {key: "early_paraglider", t: "c", def: "early", choices: ["early", "early_own_world", "anywhere"], sub: true,
      when: s => s.randomize_runes_paraglider},
     {key: "randomize_small_keys", t: "t", def: false},
+    {key: "stable_rumors", t: "s", of: RUMORS, def: RUMORS, needs: {"Region Maps": s => s.region_lock, "Long Quests": s => s.quests}},
     {key: "dlc", t: "t", def: false},
     {key: "master_mode", t: "t", def: false},
   ]},
@@ -411,13 +416,21 @@ const TEXT = {
       boss_sanity: ["Overworld bosses", "Each Hinox, Stalnox, Talus and Molduga."],
       location_sanity: ["Named places", "Each place whose name shows when you discover it."],
       shop_sanity: ["Shops", "Each item on sale is one check, sold once."],
-      shop_types: ["Which shops", ""],
+      shop_types: ["Which shops", "",
+                   {"Town Shops": ["Town shops", "Villages, Gerudo Town, Kara Kara Bazaar, Tarrey Town, Korok Forest"], "Beedle": ["Beedle", "At every stable"],
+                    "Kilton and Tech Labs": ["Kilton and the Akkala lab", ""],
+                    "Traveling Merchants": ["Traveling merchants", "On the roads. They can be hard to find."]}],
       region_lock: ["Region lock", "Hyrule opens region by region, with 14 maps to find. Fog turns you back from the others."],
       starting_regions: ["Regions open at the start", "Besides the Great Plateau. You can always reach them on foot."],
       randomize_runes_paraglider: ["Shuffle the runes and the Paraglider", "Off: you get them on the Great Plateau, as usual."],
       early_paraglider: ["Where the Paraglider can be", "You can't leave the Great Plateau without it.",
                          {early: "Early, in any world", early_own_world: "On my Great Plateau", anywhere: "Anywhere, even late"}],
       randomize_small_keys: ["Shuffle small keys", "The keys of the 13 shrines with a locked door."],
+      stable_rumors: ["Rumors in the stables", "11 books give you one hint each, for free. There is one in 9 of the 15 stables, one in Kakariko Village and one at Kara Kara Bazaar. Pick what they tell of.",
+                      {"Key Items": ["Key items", "Where your runes, champion powers and Master Sword are"],
+                       "Equipment": ["Equipment", "Where your armor, weapons, bows and shields are"],
+                       "Region Maps": ["Region maps", "Where the maps that open the regions are. Only with Region lock on."],
+                       "Long Quests": ["Long quests", "Who gives a long quest, and where. The most useful first. Only with Quests on."]}],
       dlc: ["DLC", "The Champions' Ballad, the Trial of the Sword and the EX quests. You need the Expansion Pass."],
       master_mode: ["Master Mode", "Turn on only if you play in Master Mode: it has 117 more chests."],
       trap_percentage: ["Traps", "How much of the filler is traps."],
@@ -430,9 +443,6 @@ const TEXT = {
       accessibility: ["Accessibility", "Full: you can reach every check. Minimal: only the goal is sure.", {full: "Full", minimal: "Minimal"}],
       description: ["Description", "A note for yourself. Optional."],
     },
-    shops: {"Town Shops": ["Town shops", "Villages, Gerudo Town, Kara Kara Bazaar, Tarrey Town, Korok Forest"], "Beedle": ["Beedle", "At every stable"],
-            "Kilton and Tech Labs": ["Kilton and the Akkala lab", ""],
-            "Traveling Merchants": ["Traveling merchants", "On the roads. They can be hard to find."]},
     warn: {shops: "Tick at least one kind of shop, or shops add no check.", weights: "Everything is at 0. Raise at least one.",
            traps: "Everything is at 0, so there will be no traps."},
     checks: n => n === 1 ? "check" : "checks", count: "How many checks",
@@ -494,13 +504,21 @@ const TEXT = {
       boss_sanity: ["Boss du monde ouvert", "Chaque Hinox, Stalhinox, Lithorok et Moldarquor."],
       location_sanity: ["Lieux de la carte", "Chaque lieu dont le nom s'affiche quand tu le découvres."],
       shop_sanity: ["Boutiques", "Chaque article en vente est un check, vendu une fois."],
-      shop_types: ["Quelles boutiques", ""],
+      shop_types: ["Quelles boutiques", "",
+                   {"Town Shops": ["Boutiques des villes", "Villages, cité Gerudo, bazar Kara Kara, Euzero, forêt Korogu"], "Beedle": ["Terry", "À chaque relais"],
+                    "Kilton and Tech Labs": ["Kilton et le labo d'Akkala", ""],
+                    "Traveling Merchants": ["Marchands ambulants", "Sur les routes. Parfois durs à trouver."]}],
       region_lock: ["Régions verrouillées", "Hyrule s'ouvre région par région, avec 14 cartes à trouver. Le brouillard te renvoie des autres."],
       starting_regions: ["Régions ouvertes au départ", "En plus du plateau du Prélude. Tu peux toujours y aller à pied."],
       randomize_runes_paraglider: ["Mélanger les modules et la paravoile", "Désactivé : tu les reçois sur le plateau, comme d'habitude."],
       early_paraglider: ["Où peut être la paravoile", "Sans elle, tu ne peux pas quitter le plateau du Prélude.",
                          {early: "Tôt, chez n'importe qui", early_own_world: "Sur mon plateau", anywhere: "Partout, même tard"}],
       randomize_small_keys: ["Mélanger les petites clés", "Celles des 13 sanctuaires à porte verrouillée."],
+      stable_rumors: ["Rumeurs dans les relais", "11 carnets te donnent un indice chacun, gratuitement. Il y en a un dans 9 des 15 relais, un à Cocorico et un au bazar Assek. Choisis de quoi ils parlent.",
+                      {"Key Items": ["Objets clés", "Où sont tes modules, pouvoirs des Prodiges et épée de légende"],
+                       "Equipment": ["Équipement", "Où sont tes armures, armes, arcs et boucliers"],
+                       "Region Maps": ["Cartes de région", "Où sont les cartes qui ouvrent les régions. Seulement si les régions sont verrouillées."],
+                       "Long Quests": ["Longues quêtes", "Qui donne une longue quête, et où. Les plus utiles d'abord. Seulement si les quêtes sont activées."]}],
       dlc: ["DLC", "L'Ode aux Prodiges, les Épreuves de l'épée et les quêtes EX. Il te faut le pass d'extension."],
       master_mode: ["Mode Expert", "Seulement si tu joues en mode Expert : il a 117 coffres de plus."],
       trap_percentage: ["Pièges", "La part de pièges dans le remplissage."],
@@ -513,9 +531,6 @@ const TEXT = {
       accessibility: ["Accessibilité", "Complète : tu peux atteindre tous les checks. Minimale : seul l'objectif est garanti.", {full: "Complète", minimal: "Minimale"}],
       description: ["Description", "Une note pour toi. Facultatif."],
     },
-    shops: {"Town Shops": ["Boutiques des villes", "Villages, cité Gerudo, bazar Kara Kara, Euzero, forêt Korogu"], "Beedle": ["Terry", "À chaque relais"],
-            "Kilton and Tech Labs": ["Kilton et le labo d'Akkala", ""],
-            "Traveling Merchants": ["Marchands ambulants", "Sur les routes. Parfois durs à trouver."]},
     warn: {shops: "Coche au moins une sorte de boutique, sinon elles n'ajoutent aucun check.", weights: "Tout est à 0. Monte au moins un nombre.",
            traps: "Tout est à 0 : il n'y aura aucun piège."},
     checks: n => n > 1 ? "checks" : "check", count: "Nombre de checks",
@@ -544,13 +559,16 @@ function defaults() {
   return s;
 }
 
+// a list's choices that count: not the ones that need another option
+const picked = (o, s) => o.of.filter(k => s[o.key].includes(k) && (!o.needs?.[k] || o.needs[k](s)));
+
 // v as this option takes it, or undefined (Koroks and chests were yes or no before 0.9.0)
 function valid(o, v) {
   if (o.share && typeof v === "boolean") v = v ? 100 : 0;
   if (o.t === "t") return typeof v === "boolean" ? v : undefined;
   if (o.t === "c") return o.choices.includes(v) ? v : undefined;
   if (o.t === "r") return Number.isInteger(v) ? Math.min(o.max, Math.max(o.min, v)) : undefined;
-  if (o.t === "s") return Array.isArray(v) ? SHOP_TYPES.filter(x => v.includes(x)) : undefined;
+  if (o.t === "s") return Array.isArray(v) ? o.of.filter(x => v.includes(x)) : undefined;
   if (!v || typeof v !== "object") return undefined;
   return Object.fromEntries(o.of.map(([k]) => [k, Number.isInteger(v[k]) ? Math.min(1000, Math.max(0, v[k])) : 0]));
 }
@@ -638,14 +656,13 @@ function row(o) {
     return el("details", {id: "row-" + o.key}, el("summary", {text: name}), el("p", {text: desc}), grid, warn);
   }
   if (o.t === "s") {
-    const list = el("div", {class: "shops"});
-    for (const k of SHOP_TYPES) {
-      const box = el("input", {type: "checkbox"});
-      box.checked = state.shop_types.includes(k);
-      box.onchange = () => { state.shop_types = SHOP_TYPES.filter(x => x === k ? box.checked : state.shop_types.includes(x)); update(); };
-      list.append(el("label", {}, box, what(...T.shops[k]), el("span", {class: "n", text: number(count({...state, shop_types: [k]}, ["Shop"]))})));
+    const list = el("div", {class: "shops"}), shops = o.key === "shop_types";
+    for (const k of o.of) {
+      const box = el("input", {type: "checkbox", id: `c-${o.key}-${k}`});
+      box.onchange = () => { state[o.key] = o.of.filter(x => x === k ? box.checked : state[o.key].includes(x)); update(); };
+      list.append(el("label", {}, box, what(...choices[k]), shops ? el("span", {class: "n", text: number(count({...state, shop_types: [k]}, ["Shop"]))}) : null));
     }
-    return el("div", {class: "row" + cls, id: "row-" + o.key, role: "group", "aria-label": name}, list, warn);
+    return el("div", {class: "row" + cls, id: "row-" + o.key, role: "group", "aria-label": name}, shops ? null : what(name, desc), list, warn);
   }
   let control;
   if (o.slide) {
@@ -702,6 +719,11 @@ function update() {
   const T = TEXT[lang], s = state;
   for (const o of OPTIONS) {
     if (o.when) $("row-" + o.key).hidden = !o.when(s);
+    if (o.t === "s") for (const k of o.of) {
+      const box = $(`c-${o.key}-${k}`);
+      box.checked = picked(o, s).includes(k);
+      box.disabled = !!o.needs?.[k] && !o.needs[k](s);
+    }
     const words = T.options[o.key][1];
     if (typeof words === "function") $("row-" + o.key).querySelector(".desc").textContent = words(s);
     if (!o.cats) continue;
@@ -746,8 +768,8 @@ function yamlLines() {
     for (const o of sec.options) {
       const [name, , choices] = T.options[o.key];
       if (o.t === "s") {
-        L.push([o.key, `  ${o.key}:`, s.shop_types.length ? "" : "[]", name]);
-        for (const k of SHOP_TYPES) if (s.shop_types.includes(k)) L.push([o.key + k, "    -", k, T.shops[k][0]]);
+        L.push([o.key, `  ${o.key}:`, picked(o, s).length ? "" : "[]", name]);
+        for (const k of picked(o, s)) L.push([o.key + k, "    -", k, choices[k][0]]);
       } else if (o.t === "w") {
         L.push([o.key, `  ${o.key}:`, "", name]);
         for (const [k, fr] of o.of) L.push([o.key + k, `    ${k}:`, String(s[o.key][k]), lang === "fr" ? fr : ""]);
@@ -786,17 +808,17 @@ function render() {
 // ---- a YAML of this game read back, one value per option (weights like {a: 50, b: 50} aren't)
 function importYaml(text) {
   const s = defaults(), skipped = [];
-  let inGame = false, inShops = false, shops = null, weights = null;
+  let inGame = false, list = null, weights = null;  // (list, weights: the option whose lines these are)
   const bare = v => /^".*"$/.test(v) ? v.slice(1, -1).replace(/\\(["\\])/g, "$1") : /^'.*'$/.test(v) ? v.slice(1, -1).replace(/''/g, "'") : v;
   for (const raw of text.split(/\r?\n/)) {
     const quoted = raw.match(/^\s*[\w-]+:?\s+("(?:\\.|[^"\\])*"|'(?:''|[^'])*')/);  // (a # inside it isn't a comment)
     const line = quoted ? quoted[0] : raw.replace(/\s+#.*$/, "").replace(/^\s*#.*$/, "");
     if (!line.trim()) continue;
     const indent = line.match(/^\s*/)[0].length;
-    if (inShops) {
+    if (list) {
       const m = line.match(/^\s+-\s+(.+?)\s*$/);
-      if (m && indent >= 2) { shops.push(bare(m[1])); continue; }
-      inShops = false;
+      if (m && indent >= 2) { list.push(bare(m[1])); continue; }
+      list = null;
     }
     if (weights && indent > 2) {
       const m = line.match(/^\s+["']?(.+?)["']?:\s*(\d+)\s*$/);
@@ -813,13 +835,14 @@ function importYaml(text) {
       continue;
     }
     if (!inGame) continue;
-    if (key === "shop_types") {
-      if (val === "") { inShops = true; shops = []; }
-      else if (/^\[(.*)\]$/.test(val)) shops = val.slice(1, -1).split(",").map(x => bare(x.trim())).filter(Boolean);
-      continue;
-    }
     const o = BY_KEY[key];
     if (!o) { skipped.push(key); continue; }
+    if (o.t === "s") {
+      if (val === "") list = s[key] = [];
+      else if (/^\[(.*)\]$/.test(val)) s[key] = val.slice(1, -1).split(",").map(x => bare(x.trim())).filter(Boolean);
+      else skipped.push(key);
+      continue;
+    }
     if (o.t === "w") {  // (block form, or {Arrows: 10, ...}; a kind left out is one there is none of)
       weights = s[key] = {};
       for (const w of val.matchAll(/["']?([A-Za-z][A-Za-z ]*?)["']?:\s*(\d+)/g)) weights[w[1]] = +w[2];
@@ -829,8 +852,10 @@ function importYaml(text) {
                        val === "" ? undefined : Math.round(+val));
     if (v === undefined) skipped.push(key); else s[key] = v;
   }
-  for (const o of OPTIONS) if (o.t === "w") s[o.key] = valid(o, s[o.key]);
-  if (shops) s.shop_types = SHOP_TYPES.filter(x => shops.includes(x));
+  for (const o of OPTIONS) {
+    for (const k in o.needs || {}) if (!o.needs[k](s)) s[o.key].push(k);  // (left out of the file, not turned down)
+    if (o.t === "w" || o.t === "s") s[o.key] = valid(o, s[o.key]);
+  }
   return {s, skipped};
 }
 

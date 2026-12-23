@@ -64,6 +64,9 @@ const char *const AP_REGIONS[{len(names)}] = {{{lines([f'"{n}"' for n in names],
 const int64_t AP_REGION_MAPS[{len(names)}] = {{  // (0: the Great Plateau's, none)
     {lines([f"{ids.get(f'{n} Map', 0)}LL" for n in names])}}};
 const uint16_t AP_REGION_NEAR[{len(names)}] = {{{", ".join(f"0x{sum(1 << j for j in near):x}" for near in regions["adjacent"])}}};
+const char *const AP_BOOKS[] = {{  // where the books with rumors are (tools/rumor_books.py)
+    {lines([f'"{place}"' for _, place in locations.BOOKS])}}};
+const int AP_BOOK_COUNT = {len(locations.BOOKS)};
 const uint32_t AP_BEASTS_CLEARED[4] = {{{", ".join(f"0x{locations.CLEARED[b]['hash']:08x}u" for b in locations.BEASTS)}}};
 const ApCategory AP_CATEGORIES[] = {{
     {lines([f'{{"{c}", {KINDS.index(KIND_OF.get(c, "Other"))}}}' for c in categories], 5)}}};

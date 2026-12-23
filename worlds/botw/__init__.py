@@ -19,6 +19,7 @@ from .locations import (ADJACENT, CATEGORY_OPTION, CLEARED, HESTU_PRICES, LOC_ID
                         hestu_seeds, region_name)
 from .logic import ALL_FREED, CAMERA, CAMERA_REGION, FREED_AT, SENSOR, Need, need, strict
 from .options import GROUPS, OWN_OPTIONS, PRESETS, BotWOptions
+from .rumors import plan
 
 GOAL_FLAG = "GanonQuest_Finished"
 SEED = SEED_ITEMS[1]
@@ -103,6 +104,7 @@ class BotWWorld(World):
 
     checks: list  # this seed's, as locations.py has them
     start_maps: list  # region lock: the maps Link starts with
+    rumors: dict = {}  # what the stables' books tell (rumors.py); {}: nothing
 
     @staticmethod
     def interpret_slot_data(slot_data):
@@ -127,6 +129,9 @@ class BotWWorld(World):
                 left_out = {l["name"] for l in places} - {l["name"] for l in self._share(places, percent)}
                 self.checks = [l for l in self.checks if l["name"] not in left_out]
         self.start_maps = self._starting_maps() if o.region_lock else []
+        for kind, there in (("Region Maps", o.region_lock), ("Long Quests", o.quests)):
+            if not there:  # (none in this seed: the books have nothing to tell of them)
+                o.stable_rumors.value.discard(kind)
         for name in self.start_maps:
             self.push_precollected(self.create_item(name))
 
@@ -410,6 +415,10 @@ class BotWWorld(World):
         self.multiworld.completion_condition[p] = lambda s: s.has("Victory", p)
 
     # ---- what the room, the spoiler and the trackers are told
+    def pre_output(self):
+        if self.options.stable_rumors.value:
+            self.rumors = plan(self, () if self.options.randomize_runes_paraglider else VANILLA_RUNES)
+
     def fill_slot_data(self):
         o, on = self.options, {l["name"] for l in self.checks}
         return {
@@ -425,6 +434,7 @@ class BotWWorld(World):
             # Hestu: the most one of his trades costs (0: his own prices), the seeds logic expects for each of his checks
             "hestu_most": o.hestu_max_price.value if o.hestu_max_price < HESTU_PRICES[-1] else 0,
             "hestu_seeds": {str(LOC_IDS[name]): n for name, n in self._trades.items()} if o.hestu else {},
+            "rumors": self.rumors,
             "traps": {name: next(a for a in ITEMS[name].gives if a.startswith("!trap")).split()[1] for name in TRAPS},
             "trap_weights": dict(o.trap_weights.value),
             "champion_powers": [ITEM_IDS[n] for n in CHAMPION_POWERS], "master_sword": ITEM_IDS[MASTER_SWORD],

@@ -36,7 +36,7 @@ Seeds. The legend counts each kind and hides it at a click, and the mini-map sho
 ### A panel and pages in the game
 The panel at the top right keeps your checks, how many are in logic and your goal in sight (small, full or off). **F1 &rsaquo;
 Archipelago** has the rest: progress by kind of check, the key items you have and where the others are, the regions, the
-hints, and a search through every check of your world.
+hints, what the stables' books told you, and a search through every check of your world.
 
 <img src="docs/images/menu.jpg" alt="The Archipelago page of the menu" width="100%">
 
@@ -65,6 +65,8 @@ Two quests start once you connect: **Archipelago Goal** says what your seed asks
 - **Shops**: each slot can sell an item of the multiworld, and the game can say which one and whose it is.
 - **Progressive items**: Remote Bomb, Stasis, the Sheikah Sensor and the champion powers come in steps; with the DLC the
   Master Sword does too.
+- **Rumors in the stables**: 11 *Rumor Mill* books (one in nine of the 15 stables, one in Kakariko Village, one at Kara Kara
+  Bazaar) give one hint each: where one of your items is, noted on the map too, or who gives a long quest, and where.
 - **Chat**: **Enter** opens it in the world. Talk to the room, or ask for a hint with `!hint <item>`.
 - **DeathLink** (every death, or one in so many), **TrapLink** and **RingLink** (rupees).
 - **Seed guard**: a save played in another seed is never used by mistake.
@@ -170,6 +172,7 @@ With the defaults a seed has **2,602** checks. The presets are a good start: **S
 | `goal_shrines`, `goal_needs_master_sword`, `goal_needs_divine_beasts` | none | What else the goal needs |
 | `triforce_shards_required`, `triforce_shards_extra` | 20, 50 % | The Triforce Hunt's shards, and how many more there are |
 | `region_lock`, `starting_regions` | off, 1 | Hyrule opens region by region; how many are open from the start |
+| `stable_rumors` | all four | What the stables' books tell of: `Key Items`, `Equipment`, `Region Maps` (with `region_lock` on), `Long Quests` (with `quests` on); `[]` for nothing |
 | `randomize_runes_paraglider` | on | The runes and the Paraglider are items |
 | `early_paraglider` | `early` | Where the Paraglider can be: `anywhere`, `early`, `early_own_world` |
 | `rune_logic` | `precise` | `strict`: off the plateau, every chest and Korok Seed expects all four runes |

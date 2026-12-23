@@ -2665,16 +2665,17 @@ index 0000000..7478aa6
 +}
 diff --git a/runtime/ui/ap_client.h b/runtime/ui/ap_client.h
 new file mode 100644
-index 0000000..c4cb2cd
+index 0000000..6712281
 --- /dev/null
 +++ b/runtime/ui/ap_client.h
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,287 @@
 +// The Archipelago client's own parts, and what they share:
 +//   ap_ws.mm       the websocket
 +//   ap_room.mm     the connection and the room: packets, names, the slot's data, what is sent
 +//   ap_names.mm    what the game itself calls this world's items and checks, in its language
 +//   ap_play.mm     the game side, twice a second: checks, items, traps, links, the goal
 +//   ap_texts.mm    what the game's own messages say of it: the quest log's two pages, the shops' items
++//   ap_rumors.mm   what the stables' books tell of the seed
 +//   ap_logic.mm    the world's logic, and the picture of the seed (View) everything that draws reads
 +//   ap_map.mm      the tracker on the map and the minimap
 +//   ap_chat.mm     the messages and the chat
@@ -2747,6 +2748,17 @@ index 0000000..c4cb2cd
 +struct Counter { uint32_t flag; int min; };                   // a check that is a count the game keeps, reaching a number
 +struct Vanilla { int64_t id; uint32_t flag; std::vector<Step> gives; };
 +struct KeyChest { uint32_t chest, key, door; };
++struct RumorItem { int64_t item, location; int player, enough; };  // (player: whose world it is in; enough: so many will do)
++struct RumorQuest {                                           // (giver "": nobody; taken: the flag on once Link has it)
++    int64_t location;
++    std::string giver, place;
++    uint32_t taken;
++};
++struct Rumors {                                               // what the stables' books have to tell
++    bool on = false;
++    std::vector<RumorItem> items;                             // this slot's, the first to be needed first
++    std::vector<RumorQuest> quests;                           // this world's long ones, the most useful first
++};
 +struct SlotData {
 +    std::string version;                                      // the world's ("": before 0.9.0)
 +    int goal = 0, hearts = 10, most = 0;                      // (most: what Hestu asks for at most, 0: his own prices)
@@ -2759,6 +2771,7 @@ index 0000000..c4cb2cd
 +    std::vector<Vanilla> vanilla;
 +    std::vector<uint32_t> shops_off;
 +    std::vector<KeyChest> key_chests;
++    Rumors rumors;
 +    std::map<std::string, std::string> traps;                 // a trap's name -> its kind
 +    std::map<std::string, int> trap_weights;
 +};
@@ -2835,11 +2848,19 @@ index 0000000..c4cb2cd
 +    std::shared_ptr<const View> of;                           // (null: nothing new)
 +    std::string hints, goal, place;
 +    std::vector<Words> wares;
++    std::vector<std::string> rumors;                          // each book's
 +};
 +bool texts_there();                                           // found in the game's memory (no lock held: it may take a while)
 +Texts texts_now();                                            // (room.lock held)
 +void texts_write(const Texts &t);                             // (no lock held)
 +std::string plain(const std::string &s);                      // small letters, no accents: to look for what is typed
++
++// ---- ap_rumors.mm (room.lock held)
++void rumors_reset(const std::string &path);                   // another slot: what its books have told, from that file
++void rumors_tick();                                           // Link is in the world with this seed's save
++std::vector<std::string> rumors_words(const View &v);         // what each book says now
++void rumors_written();                                        // ... and those are in the game (no lock held: the same thread)
++void rumors_view(View &v);
 +
 +// ---- ap_logic.mm: every check, and what the seed looks like now
 +enum { NEED_ITEM, NEED_HEARTS, NEED_KEY, NEED_CAMERA, NEED_FREED };
@@ -2865,10 +2886,13 @@ index 0000000..c4cb2cd
 +int kind_of(const ApPoint &p);
 +const ApCategory *categories(int *n);
 +const char *region_name(int r);
++int book_count();                                             // the books with rumors, and where each is
++const char *book_place(int book);
 +struct Tally { int total = 0, done = 0, logic = 0; int left() const { return total - done; } };
 +struct GoalLine { std::string name; int have, count; bool last; bool done() const { return have >= count; } };
 +struct KeyItem { int64_t id; std::string name, ap; int have, of; };  // (ap: Archipelago's name; of 0: no number to reach)
 +struct HintLine { int64_t mine; std::string item, where, lacks; bool found; };  // (mine: this slot's item, or 0; lacks: its check)
++struct BookLine { std::string place; bool read; std::vector<std::string> said; };  // (said, not read yet: if nothing is left)
 +enum : int8_t { NOT_HERE = -2, DONE = -1, OUT_OF_LOGIC = 0, IN_LOGIC = 1 };
 +struct View {
 +    bool connected = false, lock = false;
@@ -2884,6 +2908,7 @@ index 0000000..c4cb2cd
 +    std::vector<GoalLine> goals;
 +    std::vector<KeyItem> items;
 +    std::vector<HintLine> hints;                              // the newest first, the ones found last
++    std::vector<BookLine> books;                              // the stables' (none: this seed's have no rumors)
 +    std::vector<std::string> waiting;                         // what has no room in the pouch yet
 +    bool ready = false;                                       // all but the goal's last line done
 +    int hint_points = 0, hint_cost = 0;                       // (cost: in points; 0: free, or no hints)
@@ -3176,10 +3201,10 @@ index 0000000..21750eb
 +}
 diff --git a/runtime/ui/ap_logic.mm b/runtime/ui/ap_logic.mm
 new file mode 100644
-index 0000000..bc9efe9
+index 0000000..ff63977
 --- /dev/null
 +++ b/runtime/ui/ap_logic.mm
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,208 @@
 +// The world's logic as the tracker has it, and the View: a picture of the seed - every check's state, the counts by
 +// kind, region and category, the goal's lines, the key items - made again only when something it shows changed (an item,
 +// a check, a hint, a region), and read by everything that draws without waiting for anyone.
@@ -3253,6 +3278,8 @@ index 0000000..bc9efe9
 +}
 +int kind_of(const ApPoint &p) { return AP_CATEGORIES[p.category].kind; }
 +const ApCategory *categories(int *n) { return *n = AP_CATEGORY_COUNT, AP_CATEGORIES; }
++int book_count() { return AP_BOOK_COUNT; }
++const char *book_place(int book) { return AP_BOOKS[book]; }
 +const char *region_name(int r) { return r >= 0 && r < REGIONS ? AP_REGIONS[r] : ""; }
 +
 +std::shared_ptr<const View> view() {
@@ -3321,23 +3348,6 @@ index 0000000..bc9efe9
 +            auto key = [&](int i) { return (v.hinted.count(i) ? 200 : 0) + v.state[i] * 100 + RANK[kind_of(AP_POINTS[i])]; };
 +            return key(a) < key(b);
 +        });
-+        for (auto h = room.hints.rbegin(); h != room.hints.rend(); ++h) {
-+            int i = h->finder == room.slot ? point_of((uint32_t)(h->location - LOC_BASE)) : -1;
-+            std::string where = loc_name(h->location, h->finder);
-+            v.hints.push_back({h->receiver == room.slot ? h->item : 0, hinted_item(*h),
-+                               h->finder == room.slot ? where : player_name(h->finder) + tr(": ") + where,
-+                               i >= 0 && !h->found ? needs_text(v, AP_POINTS[i]) : "", h->found});
-+        }
-+        std::stable_partition(v.hints.begin(), v.hints.end(), [](const HintLine &h) { return !h.found; });
-+        v.waiting = gives_waiting();
-+        v.hint_points = room.hint_points;
-+        if (room.hint_cost) v.hint_cost = std::max(1, room.hint_cost * (int)(room.missing.size() + room.checked.size()) / 100);
-+        v.ready = true;
-+        for (size_t i = 0; i < d.goals.size(); i++) {
-+            GoalLine g{d.goals[i].name, i < goal_have.size() ? goal_have[i] : 0, d.goals[i].count, d.goals[i].last};
-+            v.ready &= g.last || g.done();
-+            v.goals.push_back(g);
-+        }
 +        for (int i = 0; i < AP_NEED_COUNT; i++) {
 +            const ApNeed &n = AP_NEEDS[i];
 +            bool hearts = n.how == NEED_HEARTS;
@@ -3348,6 +3358,24 @@ index 0000000..bc9efe9
 +        v.items.push_back({AP_KOROK_SEED, tr("Korok Seeds"), ap_item_name(AP_KOROK_SEED, room.slot), v.seeds, 0});
 +        for (int r = 0; v.lock && r < REGIONS; r++)
 +            if (int64_t id = AP_REGION_MAPS[r]) v.items.push_back({id, map_name(r), ap_item_name(id, room.slot), count_of(id) > 0, 1});
++        for (auto h = room.hints.rbegin(); h != room.hints.rend(); ++h) {
++            int i = h->finder == room.slot ? point_of((uint32_t)(h->location - LOC_BASE)) : -1;
++            std::string where = loc_name(h->location, h->finder);
++            v.hints.push_back({h->receiver == room.slot ? h->item : 0, hinted_item(*h),
++                               h->finder == room.slot ? where : player_name(h->finder) + tr(": ") + where,
++                               i >= 0 && !h->found ? needs_text(v, AP_POINTS[i]) : "", h->found});
++        }
++        std::stable_partition(v.hints.begin(), v.hints.end(), [](const HintLine &h) { return !h.found; });
++        rumors_view(v);
++        v.waiting = gives_waiting();
++        v.hint_points = room.hint_points;
++        if (room.hint_cost) v.hint_cost = std::max(1, room.hint_cost * (int)(room.missing.size() + room.checked.size()) / 100);
++        v.ready = true;
++        for (size_t i = 0; i < d.goals.size(); i++) {
++            GoalLine g{d.goals[i].name, i < goal_have.size() ? goal_have[i] : 0, d.goals[i].count, d.goals[i].last};
++            v.ready &= g.last || g.done();
++            v.goals.push_back(g);
++        }
 +    }
 +    std::lock_guard<std::mutex> l(g_view_lock);
 +    g_view = now;
@@ -4006,10 +4034,10 @@ index 0000000..7341d3b
 +}  // namespace ap
 diff --git a/runtime/ui/ap_play.mm b/runtime/ui/ap_play.mm
 new file mode 100644
-index 0000000..f857a39
+index 0000000..ad394bf
 --- /dev/null
 +++ b/runtime/ui/ap_play.mm
-@@ -0,0 +1,841 @@
+@@ -0,0 +1,843 @@
 +// The game side of the client, twice a second while Link is in the world:
 +//  - checks: each missing location's game data flag (id - LOC_BASE = the flag's crc32; runtime/gdt_flags.c) going on
 +//  - items: what the slot's "actions" say for each (an actor for the pouch: runtime/items.c; !set / !add / !addf: a game
@@ -4646,6 +4674,7 @@ index 0000000..f857a39
 +        if (!busy) items_tick(t);
 +        links_tick();
 +        wares_tick();
++        rumors_tick();
 +        save_state();
 +    }
 +    view_update(have);
@@ -4790,6 +4819,7 @@ index 0000000..f857a39
 +    g_ready_for = 0, g_other = 0, g_adopt = false, g_deaths_kept = 0;
 +    g_vanilla_given.clear(), g_opened_at.clear(), g_gives.clear(), g_gives_text.clear(), g_no_room.clear(), g_full.clear();
 +    g_wares_told.clear(), g_up.clear();
++    rumors_reset(state_path(".rumors"));
 +    if (FILE *f = fopen(state_path().c_str(), "r")) {
 +        int counted = 0, says = 0;
 +        if (fscanf(f, "%d %d %d %d %d", &g_given, &g_step, &counted, &says, &g_sprung) < 5) g_sprung = g_given;
@@ -4853,10 +4883,10 @@ index 0000000..f857a39
 +}
 diff --git a/runtime/ui/ap_room.mm b/runtime/ui/ap_room.mm
 new file mode 100644
-index 0000000..c191440
+index 0000000..bb1415a
 --- /dev/null
 +++ b/runtime/ui/ap_room.mm
-@@ -0,0 +1,567 @@
+@@ -0,0 +1,574 @@
 +// The room: one thread connects (Connect, at the game's start, again when the connection drops) and reads its packets into
 +// `room`; the names come from the server's data packages, the slot's data once with Connected (worlds/botw
 +// fill_slot_data). Archipelago's network protocol: https://archipelago.gg/tutorial - "Network Protocol".
@@ -4974,6 +5004,13 @@ index 0000000..c191440
 +    for (const json &k : d.value("key_chests", list))
 +        s.key_chests.push_back({gdt_hash(k[0].get<std::string>().c_str()), gdt_hash(k[1].get<std::string>().c_str()),
 +                                gdt_hash(k[2].get<std::string>().c_str())});
++    const json rumors = d.value("rumors", none);
++    for (const json &i : rumors.value("items", list))
++        s.rumors.items.push_back({i[0].get<int64_t>(), i[1].get<int64_t>(), i[2].get<int>(), i[3].get<int>()});
++    for (const json &q : rumors.value("quests", list))
++        s.rumors.quests.push_back({q[0].get<int64_t>(), q[1].get<std::string>(), q[2].get<std::string>(),
++                                   gdt_hash(q[3].get<std::string>().c_str())});
++    s.rumors.on = !rumors.empty();
 +    s.traps = d.value("traps", std::map<std::string, std::string>());
 +    s.trap_weights = d.value("trap_weights", std::map<std::string, int>());
 +    if (!d.contains("goals")) s.goals = old_goals(d);
@@ -5424,15 +5461,215 @@ index 0000000..c191440
 +}  // namespace ap
 +
 +extern "C" int ap_link(void) { return ap::room.link; }
+diff --git a/runtime/ui/ap_rumors.mm b/runtime/ui/ap_rumors.mm
+new file mode 100644
+index 0000000..6949d88
+--- /dev/null
++++ b/runtime/ui/ap_rumors.mm
+@@ -0,0 +1,194 @@
++// Stable Rumors: what the Rumor Mill books of the stables tell of the seed before their own text (botw_ap
++// worlds/botw/rumors.py chooses what there is to tell; tools/rumor_books.py gave the books the page). One thing each: where
++// one of the player's items is or, every third book he reads, how to get a long quest. With none left of the one, the other;
++// and once there is nothing left at all, that.
++//
++// Every book not read yet says the same, the first of what is left to tell: that is written before Link opens one
++// (ap_texts.mm), and AP_Rumors has the books show it. The one he reads sets AP_Read_<n>: what it says is its own from then
++// on (<data>/ap/<seed>_<slot>.txt.rumors), its item hinted in the room too, and the others move on.
++#include "ap_client.h"
++
++#include <algorithm>
++
++#include "i18n.h"
++
++extern "C" {
++#include "../rt.h"
++}
++
++namespace ap {
++namespace {
++struct Told {                                // one of them, by its place in the slot's lists (-1: not that; both: none left)
++    int item = -1, quest = -1;
++    bool nothing() const { return item < 0 && quest < 0; }
++};
++std::map<int, Told> g_told;                  // by book, those read
++Told g_next;                                 // what the others say
++std::string g_path;
++std::atomic<bool> g_written{false};
++bool g_warned;
++int g_taken;                                 // how many of the quests Link has, or had
++const size_t WIDTH = 38, PAGE = 3;           // (a talk's box: so many characters, so many lines)
++
++bool has(const RumorItem &r) {  // (this one, or enough of them: from the start, or given by the room)
++    auto n = room.counts.find(r.item);
++    return (n != room.counts.end() && n->second >= r.enough) || (r.player == room.slot && room.checked.count(r.location)) ||
++           std::any_of(room.items.begin(), room.items.end(), [&](const Item &i) { return i.location == r.location && i.player == r.player; });
++}
++bool has(const RumorQuest &q) {
++    int32_t on;
++    return (gdt_get(q.taken, &on) && on) || !room.missing.count(q.location);
++}
++bool hinted(int finder, int64_t location) {
++    return std::any_of(room.hints.begin(), room.hints.end(), [&](const Hint &h) { return h.finder == finder && h.location == location; });
++}
++
++Told next() {
++    const Rumors &r = room.data.rumors;
++    Told n;
++    auto told = [](int Told::*what, int i) {
++        return std::any_of(g_told.begin(), g_told.end(), [&](auto &t) { return t.second.*what == i; });
++    };
++    for (int i = 0; i < (int)r.items.size() && n.item < 0; i++)
++        if (!told(&Told::item, i) && !has(r.items[i]) && !hinted(r.items[i].player, r.items[i].location)) n.item = i;
++    for (int i = 0; i < (int)r.quests.size() && n.quest < 0; i++)
++        if (!told(&Told::quest, i) && !has(r.quests[i])) n.quest = i;
++    if (n.item >= 0 && n.quest >= 0) (g_told.size() % 3 == 2 ? n.item : n.quest) = -1;
++    return n;
++}
++
++// ---- in words
++std::string in_game(const std::string &ap) {  // (someone or somewhere, as the game calls them in its language)
++    std::string here = place_name(ap);
++    return here.empty() ? ap : here;
++}
++std::string lacks(const View &v, const RumorQuest &q) {
++    int i = room.missing.count(q.location) ? point_of((uint32_t)(q.location - LOC_BASE)) : -1;
++    return i < 0 ? "" : needs_text(v, points()[i]);
++}
++std::string nothing_left() { return tr("No rumors left: the books have nothing more to tell you."); }
++
++// A page of the talk's box: lines of its width, then empty ones up to the next page
++void page(std::string &out, std::initializer_list<std::string> texts) {
++    size_t lines = 0, col = 0;
++    auto chars = [](const std::string &s) { return (size_t)std::count_if(s.begin(), s.end(), [](char c) { return ((unsigned char)c & 0xc0) != 0x80; }); };
++    for (const std::string &s : texts) {
++        if (s.empty()) continue;
++        if (lines++) out += '\n';
++        col = 0;
++        for (size_t i = 0, j; i < s.size(); i = j + 1) {
++            j = std::min(s.find(' ', i), s.size());
++            size_t n = chars(s.substr(i, j - i));
++            if (col && col + 1 + n > WIDTH) out += '\n', lines++, col = 0;
++            else if (col) out += ' ', col++;
++            out += s.substr(i, j - i), col += n;
++        }
++    }
++    out.append(PAGE - (lines - 1) % PAGE, '\n');
++}
++std::string say(const View &v, const Told &t) {
++    const Rumors &r = room.data.rumors;
++    std::string out;
++    if (t.nothing()) page(out, {nothing_left()});
++    if (t.item >= 0) {
++        const RumorItem &i = r.items[t.item];
++        page(out, {tr("Word is out about an item of yours:"), item_name(i.item, room.slot) + (has(i) ? " " + std::string(tr("(found)")) : "")});
++        page(out, {i.player == room.slot ? tr("They say it is here:") : text(tr("They say it is in %s's world:"), player_name(i.player).c_str()),
++                   loc_name(i.location, i.player)});
++    }
++    if (t.quest >= 0) {
++        const RumorQuest &q = r.quests[t.quest];
++        std::string needs = lacks(v, q);
++        page(out, {tr("Word is out about a long quest:"), loc_name(q.location, room.slot)});
++        page(out, {q.giver.empty() ? "" : tr("Who gives it: ") + in_game(q.giver), tr("Where: ") + in_game(q.place)});
++        if (!needs.empty()) page(out, {tr("You still need:"), needs});
++    }
++    return out.erase(out.find_last_not_of('\n') + 1);  // (no empty page after the last)
++}
++
++void save_told() {
++    std::string s;
++    for (auto &[book, t] : g_told) s += std::to_string(book) + " " + std::to_string(t.item) + " " + std::to_string(t.quest) + "\n";
++    write_file(g_path, s);
++}
++std::string flag_of(int book) { return "AP_Read_" + std::to_string(book); }
++}  // namespace
++
++void rumors_reset(const std::string &path) {
++    g_path = path, g_told.clear(), g_written = g_warned = false;
++    const Rumors &r = room.data.rumors;
++    int book, item, quest;
++    FILE *f = fopen(path.c_str(), "r");
++    while (f && fscanf(f, "%d %d %d", &book, &item, &quest) == 3)
++        if (book >= 0 && book < book_count() && item < (int)r.items.size() && quest < (int)r.quests.size()) g_told[book] = {item, quest};
++    if (f) fclose(f);
++}
++
++void rumors_tick() {
++    const Rumors &r = room.data.rumors;
++    int32_t on;
++    if (!gdt_get(gdt_hash("AP_Rumors"), &on)) {  // (the seed has rumors, the books of an older overlay don't)
++        if (r.on && !g_warned && gdt_get(gdt_hash("MaxHartValue"), &on))
++            notify(NOTE_GAME, {{tr("The stables' books can't tell rumors: make the mod's game files again (tools/build_overlay.py)"), CREAM}});
++        g_warned |= r.on;
++        return;
++    }
++    int taken = (int)std::count_if(r.quests.begin(), r.quests.end(), [](const RumorQuest &q) { return has(q); });
++    if (taken != g_taken) g_taken = taken, view_stale();  // (no book tells how to get those any more)
++    for (int k = 0; r.on && g_written && k < book_count(); k++) {
++        int32_t read;
++        if (!gdt_get(gdt_hash(flag_of(k).c_str()), &read) || !read) continue;
++        gdt_change(gdt_hash(flag_of(k).c_str()), 0, true);
++        if (g_told.count(k) || g_next.nothing()) continue;
++        const Told t = g_told[k] = g_next;
++        save_told(), view_stale();
++        LOG("[ap] rumors: read at %s: item %d, quest %d\n", book_place(k), t.item, t.quest);
++        if (t.item < 0 || has(r.items[t.item]) || hinted(r.items[t.item].player, r.items[t.item].location)) continue;
++        send(json::array({{{"cmd", "CreateHints"}, {"locations", {r.items[t.item].location}}, {"player", r.items[t.item].player}}}));
++    }
++    if ((on != 0) != (r.on && g_written)) gdt_change(gdt_hash("AP_Rumors"), r.on && g_written, true);
++}
++
++std::vector<std::string> rumors_words(const View &v) {
++    std::vector<std::string> out;
++    if (!room.data.rumors.on) return out;
++    g_next = next();
++    for (int k = 0; k < book_count(); k++) {
++        auto t = g_told.find(k);
++        out.push_back(say(v, t == g_told.end() ? g_next : t->second));
++    }
++    return out;
++}
++void rumors_written() { g_written = true; }
++
++// For the menu's page: each book; and with the hints, what the room has none for
++void rumors_view(View &v) {
++    const Rumors &r = room.data.rumors;
++    if (!r.on) return;
++    std::vector<HintLine> lines;
++    const bool over = next().nothing();
++    for (int k = 0; k < book_count(); k++) {
++        auto told = g_told.find(k);
++        BookLine &b = v.books.emplace_back(BookLine{in_game(book_place(k)), told != g_told.end(), {}});
++        if (!b.read && over) b.said.push_back(nothing_left());
++        if (!b.read) continue;
++        auto line = [&](HintLine h, bool shown) {
++            b.said.push_back(h.item + tr(": ") + h.where + (h.found ? " " + std::string(tr("(found)")) : ""));
++            if (shown) lines.push_back(h);
++        };
++        if (told->second.item >= 0) {
++            const RumorItem &i = r.items[told->second.item];
++            line({i.item, item_name(i.item, room.slot), loc_name(i.location, i.player) + (i.player == room.slot ? "" : " (" + player_name(i.player) + ")"),
++                  "", has(i)}, !hinted(i.player, i.location));
++        }
++        if (told->second.quest >= 0) {
++            const RumorQuest &q = r.quests[told->second.quest];
++            std::string place = in_game(q.place);
++            line({0, loc_name(q.location, room.slot), q.giver.empty() ? place : text(tr("given by %s (%s)"), in_game(q.giver).c_str(), place.c_str()),
++                  lacks(v, q), false}, !has(q));
++        }
++    }
++    v.hints.insert(std::find_if(v.hints.begin(), v.hints.end(), [](const HintLine &h) { return h.found; }), lines.begin(), lines.end());
++    std::stable_partition(v.hints.begin(), v.hints.end(), [](const HintLine &h) { return !h.found; });
++}
++}  // namespace ap
 diff --git a/runtime/ui/ap_texts.mm b/runtime/ui/ap_texts.mm
 new file mode 100644
-index 0000000..918f378
+index 0000000..c91ee37
 --- /dev/null
 +++ b/runtime/ui/ap_texts.mm
-@@ -0,0 +1,284 @@
-+// The game's own messages that change as Link plays: the quest log's Archipelago Hints and Archipelago Goal, and what each
-+// shop's Archipelago Item really is. The game reads its message files once, at its start; botw_ap's tools (quest_log.py,
-+// shop_sanity.py) leave those texts room, NULs up to the next one. So the files are found in its memory, and the texts
+@@ -0,0 +1,288 @@
++// The game's own messages that change as Link plays: the quest log's Archipelago Hints and Archipelago Goal, what each
++// shop's Archipelago Item really is, the rumors of the stables' books. The game reads its message files once, at its start; botw_ap's tools (quest_log.py,
++// shop_sanity.py, rumor_books.py) leave those texts room, NULs up to the next one. So the files are found in its memory, and the texts
 +// written where they are, by their labels.
 +#include "ap_client.h"
 +
@@ -5454,7 +5691,7 @@ index 0000000..918f378
 +namespace ap {
 +namespace {
 +const char *const HINTS = "QL_PrezentationOkamura_Desc", *const GOAL = "QL_TurnTestQuest_Desc", *const PLACE = "AP_Multiworld",
-+           *const ANY_WARE = "Item_AP_00";              // (the Archipelago Item: the wares' words are in the same file)
++           *const RUMOR = "AP_Rumor0", *const ANY_WARE = "Item_AP_00";              // (the Archipelago Item: the wares' words are in the same file)
 +const size_t HINTS_ROOM = 1200, LINES = 11, WIDTH = 42;  // (the quest log's page: about 44 characters)
 +
 +// ---- a message file (MSBT) in the game's memory: labels, each with its text's number, and the texts
@@ -5565,7 +5802,7 @@ index 0000000..918f378
 +        ms_guarded((const void *)(uintptr_t)a, e - a, starts_in, &s, &ret);
 +        for (uint64_t p : s.at) {
 +            Msbt m;
-+            if (open_msbt(p, e, &m) && (text_at(m, HINTS, &at) || text_at(m, GOAL, &at) || text_at(m, PLACE, &at) ||
++            if (open_msbt(p, e, &m) && (text_at(m, HINTS, &at) || text_at(m, GOAL, &at) || text_at(m, PLACE, &at) || text_at(m, RUMOR, &at) ||
 +                                        text_at(m, std::string(ANY_WARE) + "_Name", &at))) g_files.push_back(m);
 +        }
 +    }
@@ -5691,7 +5928,7 @@ index 0000000..918f378
 +    if (g_files.empty() || (v == g_of && !g_moved)) return t;
 +    g_moved = false;
 +    t.of = v, t.hints = hints_text(*v), t.goal = goal_text(*v), t.wares = ware_words();
-+    t.place = text(tr("Multiworld: %s"), room.me.c_str());
++    t.place = text(tr("Multiworld: %s"), room.me.c_str()), t.rumors = rumors_words(*v);
 +    return t;
 +}
 +
@@ -5700,6 +5937,10 @@ index 0000000..918f378
 +    want_flag("PrezentationOkamura_Activated"), want_flag("TurnTestQuest_Activated");
 +    if (!t.of) return;
 +    put(HINTS, u16(t.hints)), put(GOAL, u16(t.goal)), put(PLACE, u16(t.place));
++    // (each after the tag the books' own texts start with)
++    for (size_t i = 0; i < t.rumors.size(); i++)
++        put("AP_Rumor" + std::to_string(i), std::u16string(u"\x0e\x01\x02\0", 4) + u16(t.rumors[i]));
++    if (!t.rumors.empty()) rumors_written();
 +    for (size_t i = 0; i < t.wares.size() && i < g_wares.size(); i++) {
 +        Ware &x = g_wares[i];
 +        const Words &w = t.wares[i];
@@ -5716,10 +5957,10 @@ index 0000000..918f378
 +extern "C" void ap_texts_moved(void) { ap::g_moved = true; }
 diff --git a/runtime/ui/ap_tracker.mm b/runtime/ui/ap_tracker.mm
 new file mode 100644
-index 0000000..61659a6
+index 0000000..429ee39
 --- /dev/null
 +++ b/runtime/ui/ap_tracker.mm
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,250 @@
 +// The overlay menu's Archipelago page (menu.mm): the room and its links, what the game shows of the multiworld, and the
 +// tracker in words - the goal, the key items, the regions, the hints, and every check with what it still lacks.
 +#include "ap_client.h"
@@ -5881,6 +6122,18 @@ index 0000000..61659a6
 +    }
 +}
 +
++void book_rows(const View &v) {
++    if (v.books.empty()) return;
++    opt_section("Stable rumors", "The Rumor Mill books that tell rumors of this seed, and what those you have read said.");
++    for (size_t i = 0; i < v.books.size(); i++) {
++        const BookLine &b = v.books[i];
++        std::string said;
++        for (const std::string &s : b.said) said += (said.empty() ? "" : "\n") + s;
++        line((int)i, b.place, tr(b.read ? "Read" : b.said.empty() ? "Not read yet" : "Nothing to tell"),
++             b.said.empty() ? tr("Its book has a rumor for you. Reading it is free.") : said);
++    }
++}
++
 +// Every check, by name: the ones that match, made again when what they are chosen by changes
 +void check_rows(const std::shared_ptr<const View> &now) {
 +    static const char *const shows[] = {"In logic", "Left", "Done", "All"};
@@ -5951,6 +6204,7 @@ index 0000000..61659a6
 +        region_rows(*v);
 +        check_rows(v);
 +        hint_rows(*v);
++        book_rows(*v);
 +    }
 +    link_rows(&changed);
 +    display_rows(&changed);
@@ -5959,10 +6213,10 @@ index 0000000..61659a6
 +}
 diff --git a/runtime/ui/ap_world.inc b/runtime/ui/ap_world.inc
 new file mode 100644
-index 0000000..8d0e643
+index 0000000..71be211
 --- /dev/null
 +++ b/runtime/ui/ap_world.inc
-@@ -0,0 +1,4121 @@
+@@ -0,0 +1,4125 @@
 +// generated by BOTWArchipelago tools/map_points.py from worlds/botw (its checks, regions and logic): don't edit.
 +// Read by ap_logic.mm; the types are in ap_client.h
 +const int AP_RUNES = 4;  // the first so many needs: rune_logic strict asks for them all
@@ -5994,6 +6248,10 @@ index 0000000..8d0e643
 +    0LL, 7377000077LL, 7377000078LL, 7377000079LL, 7377000080LL, 7377000081LL,
 +    7377000082LL, 7377000083LL, 7377000084LL};
 +const uint16_t AP_REGION_NEAR[15] = {0x4012, 0x4001, 0x4008, 0x144, 0x4a21, 0x48d0, 0x1a8, 0x3960, 0x20c8, 0xc10, 0xa00, 0x16b0, 0x2880, 0x1180, 0x36};
++const char *const AP_BOOKS[] = {  // where the books with rumors are (tools/rumor_books.py)
++    "Rito Stable", "Outskirt Stable", "Wetland Stable", "East Akkala Stable", "Lakeside Stable", "Woodland Stable",
++    "South Akkala Stable", "Riverside Stable", "Highland Stable", "Kakariko Village", "Kara Kara Bazaar"};
++const int AP_BOOK_COUNT = 11;
 +const uint32_t AP_BEASTS_CLEARED[4] = {0xb742dd6cu, 0x39d2bcdfu, 0x4007e1eeu, 0x18d100e9u};
 +const ApCategory AP_CATEGORIES[] = {
 +    {"Shrine", 0}, {"Rune Terminal", 0}, {"Shrine Chest", 0}, {"Korok", 1}, {"Chest", 2},
@@ -10551,10 +10809,10 @@ index d777aec..988c8c6 100644
      if (g_cap_row && bind_capture_active(&d, &s, &ms)) cap_slot_was = s;
      if (g_cap_row && !bind_capture_active(&d, &s, &ms)) {
 diff --git a/runtime/ui/i18n/fr.inc b/runtime/ui/i18n/fr.inc
-index 5548331..3d3136c 100644
+index 5548331..ee7c237 100644
 --- a/runtime/ui/i18n/fr.inc
 +++ b/runtime/ui/i18n/fr.inc
-@@ -1783,3 +1783,261 @@ T("Couldn't finish: %s", "Impossible de terminer : %s")
+@@ -1783,3 +1783,277 @@ T("Couldn't finish: %s", "Impossible de terminer : %s")
  T("Install sets up SWMM+ first, the mod manager that installs the packs; then Configuration opens again and you press Install once more.", "Installer met d'abord en place SWMM+, le gestionnaire de mods qui installe les packs ; puis la Configuration se rouvre et tu appuies de nouveau sur Installer.")
  T("SWMM+'s mods are off on the Mods page, so Play doesn't load the pack.", "Les mods de SWMM+ sont désactivés dans la page Mods : Jouer ne charge donc pas le pack.")
  T("Downloaded from the author's GameBanana page and converted on your PC by SWMM+: nothing of them comes with Savage Wind. Licence: CC BY-NC-ND 4.0.", "Téléchargés depuis la page GameBanana de l'auteur et convertis sur ton PC par SWMM+ : rien d'eux n'est fourni avec Savage Wind. Licence : CC BY-NC-ND 4.0.")
@@ -10605,6 +10863,22 @@ index 5548331..3d3136c 100644
 +T("The fog is too thick to go on. You need the %s Map.", "Le brouillard est trop épais pour continuer. Il vous faut la carte de cette région : %s.")
 +T("Restart the game once to see your own items everywhere", "Relancez le jeu une fois pour voir vos propres objets partout")
 +T("Hestu's prices can't change: make the mod's game files again (tools/build_overlay.py)", "Les prix de Noïa ne peuvent pas changer : refaites les fichiers de jeu du mod (tools/build_overlay.py)")
++T("The stables' books can't tell rumors: make the mod's game files again (tools/build_overlay.py)", "Les carnets des relais ne peuvent pas donner de rumeurs : refaites les fichiers de jeu du mod (tools/build_overlay.py)")
++T("Word is out about an item of yours:", "On parle beaucoup d'un de vos objets :")
++T("They say it is in %s's world:", "Il serait dans le monde de %s :")
++T("They say it is here:", "On dit qu'il se trouve ici :")
++T("Word is out about a long quest:", "On parle d'une longue quête :")
++T("Who gives it: ", "Qui la donne : ")
++T("Where: ", "Où : ")
++T("You still need:", "Il vous faut encore :")
++T("given by %s (%s)", "donnée par %s (%s)")
++T("No rumors left: the books have nothing more to tell you.", "Plus aucune rumeur : les carnets n'ont plus rien à vous apprendre.")
++T("Stable rumors", "Rumeurs des relais")
++T("The Rumor Mill books that tell rumors of this seed, and what those you have read said.", "Les carnets de Bourgette qui donnent des rumeurs sur cette seed, et ce que disaient ceux que vous avez lus.")
++T("Not read yet", "Pas encore lu")
++T("Nothing to tell", "Rien à dire")
++T("Read", "Lu")
++T("Its book has a rumor for you. Reading it is free.", "Son carnet a une rumeur pour vous. Le lire est gratuit.")
 +T("Divine Beasts", "Créatures divines")
 +T("Champion Powers", "Pouvoirs des Prodiges")
 +T("Master Sword", "Épée de Légende")

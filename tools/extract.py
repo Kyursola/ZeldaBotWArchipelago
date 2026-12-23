@@ -48,6 +48,7 @@ MINIGAMES = {"MiniGame_ParasailArchery": "Flight Range", "MiniGame_HillTower_Bir
              "Gerudo_CarryIce_mini": "Ice Delivery", "MiniGame_ParasailRide": "Mimo's Paraglider Course",
              "MiniGame_GambleTreasureBox": "Treasure Chest Gamble", "MiniGame_Crosscountry": "Footrace",
              "MiniGame100enemy": "Trial of the Sword - All Trials"}
+NOBODY = "???"  # (who gives a quest that starts as Link gets there: a voice)
 LESSON = "TutorialDungeon"  # the four moves a shrine teaches: a quest that nobody gives and no log names
 ON_PLATEAU = {"FirstTower_Finish", "FindDungeon_Finish"}  # (the quests done there)
 EVERYWHERE = {"Captured Memories", "Captured Memory 14",  # (every memory first)
@@ -126,6 +127,11 @@ class Hyrule(Game):
         """the game's name for a place, or None"""
         files = (self.msg[f"StaticMsg/{name}"] for name in ("LocationMarker", "Dungeon"))
         return next((msbt[label] for msbt in files if label in msbt), None)
+
+    def called(self, actor):
+        """the game's name for an actor, or for the one it is a double of (Kass, met here and there), or None"""
+        same = self.actors[actor].get("systemSameGroupActorName") if actor in self.actors else None
+        return self.msg.actor(actor) or same and self.msg.actor(same)
 
     def named_at(self, name):
         return next((x, z) for x, z, n in self.named if n == name)
@@ -324,6 +330,8 @@ def quests(h, teacher):
             continue
         pos = places.get(name) or quest_place(h, q)
         more = {} if name in places else {"spot": h.place(q.get("Location"))}  # (the place its line in the log gives)
+        giver = h.called(q.get("Orderer"))
+        more["giver"] = None if giver == NOBODY else giver
         if n.startswith("BalladOf"):
             more |= BALLAD
         elif q.get("AocVersion"):  # (the Trial of the Sword, the EX rumors and treasures)

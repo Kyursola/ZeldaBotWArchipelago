@@ -5,7 +5,8 @@ A check is a gamedata flag the game itself saves; its id is LOC_BASE + the flag'
 needs no table of names. data/locations.json (tools/extract.py makes it from the game's own files), a check a line:
     name, category, flag, hash, dlc (with it, ballad: only once the Champions' Ballad is open), master_mode
     pos [x, z]: where it is on the map - its shrine, its Divine Beast, whoever gives the quest (None: nowhere, a photo or
-        a traveling merchant's); spot: what that place is called, when the check's name doesn't say
+        a traveling merchant's); spot: what that place is called, when the check's name doesn't say; giver: who gives the
+        quest (none: it starts as Link gets there)
     region (data/regions.json; -1: no one region, all of them), also: the others its quest sends Link to
     plateau: on the Great Plateau, before the Paraglider
     needs, any: the items it takes, all of the first and one of the second; after: the quest it waits for
@@ -47,6 +48,14 @@ BEASTS = ["Vah Ruta", "Vah Medoh", "Vah Rudania", "Vah Naboris"]
 CLEARED = {b: BY_NAME[f"{b} Cleared"] for b in BEASTS}  # each Divine Beast's own check
 # what Hestu's trades cost, in Korok Seeds: he has words for these prices only
 HESTU_PRICES = sorted({l["price"] for l in LOCATIONS if "price" in l})
+
+# the books that tell rumors (rumors.py): (the game's actor, where it is). APPEND ONLY: AP_Read_<n> is the n-th's
+BOOKS = [("TwnObj_UmayadoBook_01", "Rito Stable"), ("TwnObj_UmayadoBook_02", "Outskirt Stable"),
+         ("TwnObj_UmayadoBook_03", "Wetland Stable"), ("TwnObj_UmayadoBook_04", "East Akkala Stable"),
+         ("TwnObj_UmayadoBook_05", "Lakeside Stable"), ("TwnObj_UmayadoBook_06", "Woodland Stable"),
+         ("TwnObj_UmayadoBook_07", "South Akkala Stable"), ("TwnObj_UmayadoBook_08", "Riverside Stable"),
+         ("TwnObj_UmayadoBook_09", "Highland Stable"), ("TwnObj_Village_SheikerBook_A_01", "Kakariko Village"),
+         ("TwnObj_KarakaraBook_A_01", "Kara Kara Bazaar")]
 
 
 def hestu_seeds(most=HESTU_PRICES[-1]):
