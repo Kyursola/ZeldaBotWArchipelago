@@ -46,18 +46,35 @@ at the bottom left. You choose which items stop Link and which messages show. A 
 shows that item; one that holds another player's shows the **Archipelago Item**. Whatever isn't a check in your seed
 gives what it does in the base game.
 
+<img src="docs/images/received.jpg" alt="Mipha's Grace, found by a Stardew Valley player, arrives in the middle of a field with the game's item scene" width="100%">
+
 ### Region lock
 Hyrule opens region by region from the Great Plateau, one **Map** item for each Sheikah Tower's region. Walk into a region
-that is still locked and the fog thickens, whites everything out, and Link is back where he came from. You choose how many
-regions are open from the start; each can be reached on foot from the plateau, straight or through the others.
+that is still locked and the fog thickens, whites everything out, and Link stands back where he came from. You choose how
+many regions are open from the start; each can be reached on foot from the plateau, straight or through the others.
+
+<img src="docs/images/region-lock.jpg" alt="The map: the checks of the locked regions are dimmed, and a Korok Seed in Eldin needs the Eldin Map" width="100%">
 
 ### Traps that change Hyrule
 Fog, darkness, heat, cold, fire, storms, a hunger ban, no warping, no saving, a thief in your pouch, a warp to a random
-stable, or a Blood Moon that brings every monster back. The game's own banner announces each one.
+stable, or a Blood Moon that brings every monster back. The panel counts down the ones that last.
+
+<img src="docs/images/trap.jpg" alt="The sky turns red over Hyrule: a Blood Moon Trap found by another player" width="100%">
 
 ### Goals and hints in the Adventure Log
 Two quests start once you connect: **Archipelago Goal** says what your seed asks for and how far along you are,
 **Archipelago Hints** lists every hint about your items and your world, newest first.
+
+<p>
+<img src="docs/images/log-goal.jpg" alt="Archipelago Goal: two champion powers out of four, then Calamity Ganon" width="49%">
+<img src="docs/images/log-hints.jpg" alt="Archipelago Hints: the latest hints, each with the item and where it is" width="49%">
+</p>
+
+### Rumors in the stables
+11 *Rumor Mill* books (one in nine of the 15 stables, one in Kakariko Village, one at Kara Kara Bazaar) give one hint each:
+where one of your items is, noted on the map too, or who gives a long quest, and where.
+
+<img src="docs/images/rumor.jpg" alt="Link reads the Super Rumor Mill in a stable: his Zora Armor is in another player's world" width="100%">
 
 ### And also
 - **Five goals**: Calamity Ganon, the four Divine Beasts, a Triforce Hunt, shrines or memories, each with extra
@@ -65,8 +82,6 @@ Two quests start once you connect: **Archipelago Goal** says what your seed asks
 - **Shops**: each slot can sell an item of the multiworld, and the game can say which one and whose it is.
 - **Progressive items**: Remote Bomb, Stasis, the Sheikah Sensor and the champion powers come in steps; with the DLC the
   Master Sword does too.
-- **Rumors in the stables**: 11 *Rumor Mill* books (one in nine of the 15 stables, one in Kakariko Village, one at Kara Kara
-  Bazaar) give one hint each: where one of your items is, noted on the map too, or who gives a long quest, and where.
 - **Chat**: **Enter** opens it in the world. Talk to the room, or ask for a hint with `!hint <item>`.
 - **DeathLink** (every death, or one in so many), **TrapLink** and **RingLink** (rupees).
 - **Seed guard**: a save played in another seed is never used by mistake.

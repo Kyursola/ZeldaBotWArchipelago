@@ -1,9 +1,9 @@
 diff --git a/runtime/ap.h b/runtime/ap.h
 new file mode 100644
-index 0000000..e726e14
+index 0000000..3ac8ff0
 --- /dev/null
 +++ b/runtime/ap.h
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,103 @@
 +// Archipelago: what its files ask of each other, and the rest of the runtime of them.
 +//   ap_event.c    the overlay's item scene event, the pouch (Archipelago Items out of it, the shops' sales, the thief)
 +//   ap_region.c   region lock's borders and fog
@@ -49,10 +49,13 @@ index 0000000..e726e14
 +void ap_thief_request(void);
 +double ap_item_taken_ago(void);                         // seconds since an Archipelago Item left the pouch
 +double ap_item_shown_ago(int code);                     // the same, for the look-alike of that code
++bool ap_one_hit(void);                                  // the One-Hit Obliterator is in it
 +struct Cpu;
 +
 +// ---- ap_region.c
 +float ap_region_fog(void);                              // 0 to 1
++bool ap_region_busy(void);                              // Link is being turned back: no scene now
++void ap_region_input(uint64_t *b, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);  // ... nor the player's buttons
 +int ap_region_at(float x, float z);                     // whose tower's area that is; -1: can't tell
 +bool ap_player_xz(float *x, float *z);
 +
@@ -72,7 +75,8 @@ index 0000000..e726e14
 +uint32_t ap_shop_flag(const char *ap);
 +bool ap_shop_ware(int i, const char **ap, uint32_t *flag);  // the i-th slot's Archipelago Item; false: no more
 +void ap_shop_read(const char *host, uint64_t in, uint8_t *dst, uint64_t n);
-+void ap_shop_talk(const char *actor);                    // (an event named after it began)
++typedef struct { char name[64]; int n; } ApStock;       // so many of an item in the pouch
++bool ap_shop_talk(const char *actor, const ApStock *held, int nheld, uint64_t pouch);  // (an event named after it began)
 +
 +// ---- ui/ap_*.mm
 +void ap_note(const char *text);                         // a line for the player
@@ -81,6 +85,7 @@ index 0000000..e726e14
 +void ap_give(const char *actor, int n);                  // into the pouch, as soon as there is room for it
 +void ap_trap_now(const char *kind);
 +void ap_wares_seen(const uint32_t *flags, int n);        // the checks a merchant still sells, as Link talks to them
++bool ap_ware_shown(void);                                // a shop shows what one of its wares is
 +void ap_texts_moved(void);                               // the shops' labels lead to other words
 +void ap_client_state(char *buf, size_t n);
 +bool ap_save_is_other(void);                            // connected, but Link's save is another seed's
@@ -104,10 +109,10 @@ index 0000000..e726e14
 +#endif
 diff --git a/runtime/ap_event.c b/runtime/ap_event.c
 new file mode 100644
-index 0000000..d9d788e
+index 0000000..4c89ab9
 --- /dev/null
 +++ b/runtime/ap_event.c
-@@ -0,0 +1,291 @@
+@@ -0,0 +1,314 @@
 +// Archipelago: received items handed to Link with the game's own item-get scene, at once, wherever he is
 +// (runtime/ui/ap_play.mm "!demo"). The overlay (botw_ap tools/give_trigger.py) has the event Archipelago<AP_Dispatch>:
 +// the scene for the item whose AP_Q<n> flag is on. This starts it the way the game starts its own scripted events
@@ -177,7 +182,7 @@ index 0000000..d9d788e
 +
 +// (game thread; c at a function's entry: its stack below sp is free) sstr_vt: sead::SafeString's vtable
 +void rt_ap_event_tick(Cpu *c, uint64_t sstr_vt) {
-+    if (!atomic_load_explicit(&g_wanted, memory_order_relaxed)) return;
++    if (!atomic_load_explicit(&g_wanted, memory_order_relaxed) || ap_region_busy()) return;
 +    if (g_wait > 0) { g_wait--; return; }
 +    if (!ap_event_available() || !g_site.player_actor || !g_site.player_info) { atomic_store(&g_wanted, 0); return; }
 +    uint64_t pinfo = LD64(g_site.player_info), buf = (c->sp - 0x100) & ~15ull;
@@ -219,20 +224,22 @@ index 0000000..d9d788e
 +//    throw-away leaves, without its dropping one on the ground) and the game's own sweep after a throw-away (g_site
 +//    pouch_cleanup) recycles it, rebuilds the lists and writes the pouch to the save.
 +//  - A shop slot's own Archipelago Item (Item_AP_s<hex>, runtime/ap_shop.c) taken out sets the slot's saved flag
-+//    AP_Shop_<hex> - its check; bought again (a merchant's list read before), the good it stands for is given instead.
++//    AP_Shop_<hex> - its check; one more of it is the good it stands for, given instead. A merchant's list has it only once:
++//    as he puts his list away, the talk still on, what the pouch has of it is the good again there.
 +//  - A shopkeeper's talk is an event named after its actor. When one ends with more of an item in the pouch than just
 +//    before it, that item was bought there: the slot's saved flag AP_Shop_<crc32 of "actor/item", hex> goes on (botw_ap
 +//    tools/shop_sanity.py adds those flags; a talk with someone who isn't a shopkeeper finds none). How many: a stack's
 +//    count, or the entries of a weapon, bow, shield or armor (one each).
 +// pmdm: the pause menu data (its mutex at +0x28, page count at +0x44498: runtime/quick_drop_action.c, 1.9.0).
-+typedef struct { char name[64]; int n; } Stock;
++typedef ApStock Stock;
 +enum { STOCK_MAX = 480, BOUGHT_MAX = 16 };
 +static Stock g_before[STOCK_MAX];
 +static int g_nbefore = -1, g_pouch_wait;  // (-1: no picture of the pouch yet)
 +static uint64_t g_shop_ev;
-+static Stock g_bought[BOUGHT_MAX];  // (shop slots' Archipelago Items taken out of the pouch: runtime/ap_shop.c)
++static Stock g_bought[BOUGHT_MAX];  // (shop slots' Archipelago Items found in the pouch: runtime/ap_shop.c)
 +static int g_nbought;
 +static char g_shop_talk[64];
++static bool g_merchant, g_list;  // (... it is one's who has a list; he shows it)
 +RT_ON_RESET(ap_pouch_reset) { g_pouch_wait = 0, g_nbefore = -1, g_shop_ev = 0; }
 +
 +// The Thief Trap (runtime/ui/ap_play.mm): the next pouch walk takes one weapon, bow or shield Link isn't holding,
@@ -261,13 +268,18 @@ index 0000000..d9d788e
 +    return t ? (double)(plat_now_ns() - t) / 1e9 : 1e9;
 +}
 +
++// The One-Hit Obliterator is in the pouch (one quest's): it keeps Link at a quarter of a heart
++static atomic_bool g_one_hit;
++bool ap_one_hit(void) { return atomic_load(&g_one_hit); }
++
 +static void stock_add(Stock *s, int *n, int max, const char *name, int k) {
 +    for (int i = 0; i < *n; i++)
 +        if (!strcmp(s[i].name, name)) { s[i].n += k; return; }
 +    if (*n < max) snprintf(s[*n].name, sizeof s[*n].name, "%s", name), s[(*n)++].n = k;
 +}
 +
-+// The pouch's contents into `out` (Archipelago Items taken out first); -1: not now
++// The pouch's contents into `out`, the Archipelago Items taken out of it; no `out`: only which shop slots' ones there are
++// (g_bought either way), nothing changed. -1: not now
 +static int pouch_walk(Cpu *c, uint64_t pmdm, Stock *out) {
 +    if (!pmdm || pmdm < GUEST_LO || pmdm + 0x45000 > GUEST_HI || strcmp(g_game_version, "1.9.0") ||
 +        !g_site.pouch_lock || !g_site.pouch_unlock || !g_site.pouch_page_count || !g_site.pouch_page_item ||
@@ -291,15 +303,17 @@ index 0000000..d9d788e
 +            size_t len = strnlen(nm, 64);
 +            if (!len || len == 64) continue;  // (not a name)
 +            if (!strncmp(nm, "Item_AP_", 8)) {
++                if (len > 10) stock_add(g_bought, &g_nbought, BOUGHT_MAX, nm, (int32_t)LD32(item + 0x20));
++                if (!out) continue;
 +                gone += (int32_t)LD32(item + 0x20);
 +                snprintf(last, sizeof last, "%.39s", nm);
 +                if (!strcmp(nm, "Item_AP_00")) atomic_store(&g_taken_at, plat_now_ns());
 +                else if (len == 10) atomic_store(&g_shown_at[ap_reward_code_named(nm + 8)], plat_now_ns());
-+                else stock_add(g_bought, &g_nbought, BOUGHT_MAX, nm, (int32_t)LD32(item + 0x20));
 +                ST32(item + 0x20, 0);
 +                ST8(item + 0x25, 0);
 +                continue;
 +            }
++            if (!out) continue;
 +            int type = (int32_t)LD32(item + 0x18), value = (int32_t)LD32(item + 0x20);
 +            bool each = type == 0 || type == 1 || (type >= 3 && type <= 6);  // (sword, bow, shield, armor: one each)
 +            stock_add(out, &n, STOCK_MAX, nm, each ? 1 : value);
@@ -307,7 +321,7 @@ index 0000000..d9d788e
 +                loot[nloot++] = item;
 +        }
 +    }
-+    bool thief = atomic_exchange(&g_thief, 0);
++    bool thief = out && atomic_exchange(&g_thief, 0);
 +    char took[64] = "";
 +    if (thief && nloot) {
 +        uint64_t item = loot[(plat_now_ns() / 100) % (unsigned)nloot];
@@ -355,8 +369,16 @@ index 0000000..d9d788e
 +        if (ev != g_shop_ev) {  // (an event began: whose)
 +            g_shop_ev = ev;
 +            snprintf(g_shop_talk, sizeof g_shop_talk, "%s", framepace_event_name());
-+            ap_shop_talk(g_shop_talk);      // (a merchant's bought slots: the shop screen's list too)
++            g_merchant = ap_shop_talk(g_shop_talk, NULL, 0, pmdm);  // (his bought slots: the shop screen's list too)
++            g_list = false;
 +            ap_rewards_event(g_shop_talk);  // (a shrine's end, a Korok...: what it shows)
++        } else if (g_merchant) {
++            bool list = ap_ware_shown();
++            if (g_list && !list) {  // (he may show it again)
++                g_nbought = 0;
++                if (pouch_walk(c, pmdm, NULL) >= 0 && g_nbought) ap_shop_talk(g_shop_talk, g_bought, g_nbought, pmdm);
++            }
++            g_list = list;
 +        }
 +        return;
 +    }
@@ -368,18 +390,24 @@ index 0000000..d9d788e
 +    g_nbought = 0;
 +    int n = pouch_walk(c, pmdm, now);
 +    if (n < 0) return;
++    bool one_hit = false;
++    for (int i = 0; i < n; i++) one_hit |= !strcmp(now[i].name, "Weapon_Sword_502");
++    atomic_store(&g_one_hit, one_hit);
 +    rune_choose();
-+    // a shop slot's Archipelago Item: its check; bought again (a list read before that), the good it stands for
++    // a shop slot's Archipelago Item: its check; any more of it, the good it stands for
 +    for (int i = 0; i < g_nbought; i++) {
 +        uint32_t h = ap_shop_flag(g_bought[i].name);
-+        int32_t v = 0;
++        int32_t v = 0, more = g_bought[i].n;
 +        const char *good = ap_shop_good(g_bought[i].name);
 +        if (!h || !gdt_get(h, &v)) continue;
-+        if (!v && gdt_change(h, 1, true)) LOG("[ap] shop: %s bought (its check)\n", g_bought[i].name);
-+        else if (v && good) {
-+            LOG("[ap] shop: %s bought again: %s x%d\n", g_bought[i].name, good, g_bought[i].n);
-+            ap_give(good, g_bought[i].n);
++        if (!v) {
++            if (!gdt_change(h, 1, true)) continue;
++            LOG("[ap] shop: %s bought (its check)\n", g_bought[i].name);
++            more--;
 +        }
++        if (more <= 0 || !good) continue;
++        LOG("[ap] shop: %s bought again: %s x%d\n", g_bought[i].name, good, more);
++        ap_give(good, more);
 +    }
 +    if (ended && g_nbefore >= 0 && g_shop_talk[0]) {
 +        for (int i = 0; i < n; i++) {
@@ -401,10 +429,10 @@ index 0000000..d9d788e
 +}
 diff --git a/runtime/ap_region.c b/runtime/ap_region.c
 new file mode 100644
-index 0000000..bf1568c
+index 0000000..f83936c
 --- /dev/null
 +++ b/runtime/ap_region.c
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,274 @@
 +// Archipelago's region lock (worlds/botw Region Lock; botw_ap tools/areas.py): Hyrule opens region by region, the
 +// areas of its 15 Sheikah Towers - the game's own grid, Ecosystem/MapTower.sbeco in Bootup.pack: rows `step` metres
 +// apart from z = -4000, each a list of (region, length) runs across the map from x = -5000. AP_RegionLock on (the client
@@ -412,9 +440,10 @@ index 0000000..bf1568c
 +// tools/shop_sanity.py adds those saved flags, a region's Map item sets its own).
 +//
 +// As in the Lost Woods, Link nearing a locked region walks into thickening fog (ap_region_fog, drawn by
-+// runtime/ui/ap_hud.mm), and stepping into one whites it out: he is back where he last stood clear of it (25 m, on
-+// the ground; else just before the border). Only on foot across a border: not in a shrine (IsInside_Dungeon), not where
-+// a load put him (then: the fog).
++// runtime/ui/ap_hud.mm), and going into one whites it out: he is back where he last stood clear of it, and it lifts once
++// he stands there. However he came - falling, gliding, at a glitch's speed: he is held at the border while it closes,
++// and no fall counts -, off his mount or the wall he climbs first. Only for who crosses a border: not in a shrine
++// (IsInside_Dungeon), not where a load put him (then: the fog).
 +// The game thread, every frame in play (runtime/items.c rt_item_tick).
 +#include <math.h>
 +#include <pthread.h>
@@ -428,10 +457,13 @@ index 0000000..bf1568c
 +#include "control_mem.h"
 +#include "game_sites.h"
 +#include "hle.h"
++#include "platform.h"
 +#include "rt.h"
 +#include "services/archive.h"
 +
 +uint8_t *fs_game_file(const char *path, size_t *out_n);  // runtime/services/fs.c
++bool control_tp_request(float x, float y, float z);      // runtime/control_tp.c: far away, the map there loaded first
++int control_tp_status(char *buf, size_t n);              // (1: on the way)
 +
 +enum { PLATEAU_REGION = 6, NREGIONS = 15, FOG_RADIUS = 70 };  // (FOG_RADIUS: metres from a locked region the fog starts)
 +static const char *const REGION_NAMES[NREGIONS] = {"Hebra", "Tabantha", "Gerudo", "Wasteland", "Woodland", "Central",
@@ -518,8 +550,59 @@ index 0000000..bf1568c
 +static _Atomic float g_fog;
 +float ap_region_fog(void) { return atomic_load(&g_fog); }
 +
-+static struct { float safe[3], prev[3], level; int phase, frames, steady, blocked; bool have_safe, have_prev; } rl;
-+RT_ON_RESET(ap_region_reset) { memset(&rl, 0, sizeof rl); atomic_store(&g_fog, 0.f); }
++// ---- what Link is doing (1.9.0): two words of his state, told apart by watching him stand, crouch, run, jump, fall, glide,
++// climb, swim and ride (a horse, the Master Cycle)
++enum { STANDS, FALLS, GLIDES, CLIMBS, RIDES, SWIMS, DOES_ELSE };  // (stands: crouched too; else: lands, gets up, throws)
++static int link_does(uint64_t pinfo) {
++    uint64_t player;
++    uint32_t v[3];  // (+0xcec, +0xcf0, +0xcf4)
++    if (!control_mem_peek(pinfo + 0x60, &player, sizeof player) || !control_mem_peek(player + 0xcec, v, sizeof v)) return DOES_ELSE;
++    if (v[0] & 0x100000) return RIDES;
++    if (v[0] & 0x80) return CLIMBS;
++    if (v[0] & 0x400) return SWIMS;
++    if (v[0] & 2) return v[0] & 0x8000 ? GLIDES : FALLS;
++    return (v[2] & 0x404010) == 0x404010 ? STANDS : DOES_ELSE;
++}
++
++enum { OPEN, CLOSING, FAR_AWAY, BACK };  // (the fog closes on him; the map loads where he goes back to; he is there)
++#define CLOSE_S 0.35f                    // how long the fog takes to close
++#define FAR_M 250.0f                     // from here on the ground there may not be loaded (runtime/control_tp.c HOLD_DIST)
++#define NO_HARM_S 4.0f                   // what he falls just after, if he does, doesn't hurt
++static struct {
++    float prev[3], edge[3], safe[3];  // the frame before; where he crossed the border; where he last stood, clear of it
++    bool have_prev, have_safe;
++    int phase, blocked, tries;
++    float level, since, stood, no_harm;  // the fog; seconds in this phase, on his feet, left without harm from a fall
++    uint64_t at;
++} rl;
++static _Atomic uint64_t g_takes;   // when it last had the player's buttons (ap_region_input), and what it presses for him
++static _Atomic uint64_t g_presses;
++RT_ON_RESET(ap_region_reset) { memset(&rl, 0, sizeof rl); atomic_store(&g_fog, 0.f); atomic_store(&g_takes, 0); }
++
++// While it turns him back the game gets none of the player's buttons, only what brings him off a mount (X, B), a wall or
++// the Paraglider (B)
++bool ap_region_busy(void) { return plat_now_ns() - atomic_load(&g_takes) < 300000000ull; }
++void ap_region_input(uint64_t *b, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {
++    if (!ap_region_busy()) return;
++    *b = atomic_load(&g_presses);
++    *lx = *ly = *rx = *ry = 0;
++}
++
++static float away(const float *a, const float *b) { return hypotf(a[0] - b[0], a[2] - b[2]); }
++static void no_harm(float y) {  // (a fall's damage is the drop from the highest point)
++    double top = y;
++    control_cell_set(&control_cell_player_fall_top, &top);
++    control_cell_set(&control_cell_player_fall_top2, &top);
++}
++static bool put(int does, const float *p, const float *to) {  // Link there, the camera with him
++    double t[3];
++    float off[3] = {0, 1.5f, 0}, at[3] = {to[0], to[1] + (does == SWIMS ? 1.4f : 0), to[2]};  // (in the water it is his head's)
++    uint64_t a = control_cell_addr(&control_cell_player_pos);
++    if (control_cell_get(&control_cell_camera_target, t)) for (int i = 0; i < 3; i++) off[i] = (float)t[i] - p[i];
++    if (!a || !control_mem_poke(a, at, sizeof at)) return false;
++    control_cell_camera_follow(to, off);
++    return true;
++}
 +
 +// The nearest locked ground: 0 (here) to 1 (FOG_RADIUS away or more)
 +static float locked_near(float x, float z) {
@@ -535,61 +618,92 @@ index 0000000..bf1568c
 +}
 +
 +void rt_ap_region_tick(void) {
-+    uint64_t pinfo = g_site.player_info ? LD64(g_site.player_info) : 0;
++    uint64_t pinfo = g_site.player_info ? LD64(g_site.player_info) : 0, now = plat_now_ns();
++    float dt = fminf((float)(now - rl.at) / 1e9f, 0.1f);
++    rl.at = now;
 +    if (!pinfo || !lock_on()) {
-+        rl.have_prev = false, rl.phase = 0, rl.level = 0;
++        rl.have_prev = false, rl.phase = OPEN, rl.level = 0;
 +        atomic_store(&g_fog, 0.f);
 +        return;
 +    }
 +    uint64_t evt = g_site.event_mgr ? LD64(g_site.event_mgr) : 0;
-+    if ((evt && LD64(evt + 0x1d2b8)) || (g_site.pause_state && LD32(g_site.pause_state))) return;  // (as it was)
++    if ((evt && LD64(evt + 0x1d2b8)) || (g_site.pause_state && LD32(g_site.pause_state))) {  // (as it was; no white over it)
++        if (rl.phase != OPEN) atomic_store(&g_fog, 0.f);
++        return;
++    }
 +    float p[3] = {*(float *)(uintptr_t)(pinfo + 0x88), *(float *)(uintptr_t)(pinfo + 0x8c), *(float *)(uintptr_t)(pinfo + 0x90)};
-+    // walked in: from open ground a step away the frame before. Not a load's jump, and not the place an item scene's
-+    // start reads for a moment (Link was turned back from Akkala standing at the Great Plateau, then the scene's end
-+    // put him back: there was never a frame on open ground next to it)
-+    bool step = rl.have_prev && fabsf(p[0] - rl.prev[0]) < 6 && fabsf(p[2] - rl.prev[2]) < 6;
-+    bool walked = step && region_open(ap_region_at(rl.prev[0], rl.prev[2]));
-+    if (!step) rl.have_safe = false;  // (a load, a warp: where he stood before may be the other end of Hyrule)
-+    rl.steady = rl.have_prev && fabsf(p[1] - rl.prev[1]) < 0.05f ? rl.steady + 1 : 0;  // (on the ground: not in the air)
-+    float target = 0;
-+    if (rl.phase == 0) {
-+        int r = ap_region_at(p[0], p[2]);
++    int does = link_does(pinfo), r = ap_region_at(p[0], p[2]);
++    // he moved here: from a step away the frame before. Not a load's jump, and not the place an item scene's start reads for a
++    // moment (Link was turned back from Akkala standing at the Great Plateau, then the scene's end put him back: there was
++    // never a frame on open ground next to it)
++    bool step = rl.have_prev;
++    for (int i = 0; i < 3; i++) step = step && fabsf(p[i] - rl.prev[i]) < 12;
++    float target = 1;
++    rl.since += dt;
++    // (loaded, or warped, meanwhile)
++    if (rl.phase != OPEN && !step && away(p, rl.edge) > 100 && away(p, rl.safe) > 100) rl.phase = OPEN;
++    if (rl.phase == OPEN) {
++        if (!step) rl.have_safe = false;  // (where he stood before may be the other end of Hyrule)
++        bool ground = does == STANDS || (does == RIDES && fabsf(p[1] - rl.prev[1]) < 3 * dt);
++        rl.stood = step && ground ? rl.stood + dt : 0;
++        rl.no_harm = does == STANDS ? 0 : rl.no_harm - dt;
++        if (rl.no_harm > 0) no_harm(p[1]);
 +        if (!region_open(r)) {
-+            if (walked) {  // (in: white it out, then back where he last stood clear of it, or just before the border)
-+                if (!rl.have_safe) memcpy(rl.safe, rl.prev, sizeof rl.safe);
-+                rl.phase = 1, rl.frames = 0, rl.blocked = r;
++            target = 0.4f;  // (put there by a load: the fog only - light, so he can find his way out)
++            if (step && region_open(ap_region_at(rl.prev[0], rl.prev[2])) && rl.tries < 3) {
++                memcpy(rl.edge, rl.prev, sizeof p);
++                if (!rl.have_safe) memcpy(rl.safe, rl.prev, sizeof p);  // (he never stood since a warp: down from there)
++                rl.phase = CLOSING, rl.since = 0, rl.blocked = r, target = 1;
 +                LOG("[ap] regions: Link walked into %s\n", REGION_NAMES[r]);
 +            }
-+            target = 0.4f;  // (put there by a load: the fog only - light, so he can find his way out)
 +        } else {
 +            float near = locked_near(p[0], p[2]);
 +            target = (1 - near) * 0.35f;  // (a light haze that thickens: he must still see where he goes)
-+            // (on the ground, 25 m clear; right after a warp, anywhere will do)
-+            if (rl.steady >= 10 && (near >= 0.35f || !rl.have_safe)) memcpy(rl.safe, p, sizeof p), rl.have_safe = true;
++            rl.tries = 0;
++            // (clear of it, 30 m; along a border, 10; right after a warp, anywhere will do)
++            if (rl.stood > 0.15f && (near >= 0.35f || !rl.have_safe || (near > 0.1f && away(p, rl.safe) > 60)))
++                memcpy(rl.safe, p, sizeof p), rl.have_safe = true;
 +        }
 +    }
-+    if (rl.phase == 1) {  // white out, then back where he last stood clear of it
-+        target = 1;
-+        if (rl.level >= 0.99f && ++rl.frames > 6) {
-+            uint64_t a = control_cell_addr(&control_cell_player_pos);
-+            float at[3];
-+            if (a && control_mem_peek(a, at, sizeof at) && fabsf(at[0] - p[0]) < 1 && fabsf(at[2] - p[2]) < 1 &&
-+                control_mem_poke(a, rl.safe, sizeof rl.safe)) {
-+                char msg[160];
-+                snprintf(msg, sizeof msg, ap_tr("The fog is too thick to go on. You need the %s Map."), ap_tr(REGION_NAMES[rl.blocked]));
-+                ap_note(msg);
-+                LOG("[ap] regions: Link turned back from %s\n", REGION_NAMES[rl.blocked]);
-+                memcpy(p, rl.safe, sizeof p);
-+            }
-+            rl.phase = 2, rl.frames = 0;
++    if (rl.phase == CLOSING) {
++        bool held = does == RIDES || does == CLIMBS;  // (his mount, the wall: they'd take him along)
++        no_harm(p[1]);
++        if (!held && control_cell_addr(&control_cell_player_pos)) put(does, p, rl.edge), memcpy(p, rl.edge, sizeof p);
++        if (rl.level >= 1 && (!held || rl.since > 3)) {
++            char msg[160];
++            snprintf(msg, sizeof msg, ap_tr("The fog is too thick to go on. You need the %s Map."), ap_tr(REGION_NAMES[rl.blocked]));
++            ap_note(msg);
++            bool far = away(p, rl.safe) > FAR_M && control_tp_request(rl.safe[0], rl.safe[1], rl.safe[2]);
++            if (!far && put(does, p, rl.safe)) memcpy(p, rl.safe, sizeof p);
++            LOG("[ap] regions: Link turned back from %s, to %.1f %.1f %.1f%s\n", REGION_NAMES[rl.blocked], rl.safe[0], rl.safe[1],
++                rl.safe[2], far ? " (far)" : "");
++            rl.phase = far ? FAR_AWAY : BACK, rl.since = rl.stood = 0;
 +        }
-+    } else if (rl.phase == 2) {  // white a moment longer, then clearing (as in open ground: phase 0's haze)
-+        target = 1;
-+        int r = ap_region_at(p[0], p[2]);
-+        if (++rl.frames > 8 && !region_open(r)) rl.phase = 1, rl.frames = 0, rl.blocked = r;  // (he walked right on)
-+        else if (rl.frames >= 25) rl.phase = 0;
++    } else if (rl.phase == FAR_AWAY) {
++        if (rl.since > 0.5f && control_tp_status(NULL, 0) != 1) rl.phase = BACK, rl.since = 0;
++    } else if (rl.phase == BACK) {  // until he stands
++        no_harm(p[1]);
++        // (what speed he had takes him off again. A place in the air, as he never stood: on down from there)
++        if ((away(p, rl.safe) > 1 || p[1] > rl.safe[1] + 1) && (rl.have_safe || does == FALLS || does == GLIDES)) {
++            float to[3] = {rl.safe[0], rl.have_safe ? rl.safe[1] : fminf(p[1], rl.safe[1]), rl.safe[2]};
++            put(does, p, to), memcpy(p, to, sizeof p);
++        }
++        rl.stood = does == STANDS || (does == DOES_ELSE && rl.since > 1) ? rl.stood + dt : 0;
++        if (rl.stood > 0.25f || rl.since > 5) {
++            if (does != STANDS) LOG("[ap] regions: Link isn't on his feet there (%d)\n", does);
++            rl.phase = OPEN, rl.no_harm = NO_HARM_S, rl.tries++;  // (still in there - something has hold of him -: again, 3 times)
++        }
 +    }
-+    rl.level += (target - rl.level) * (target > rl.level ? (rl.phase == 1 ? 0.12f : 0.05f) : 0.03f);  // (in fast, out slow)
++    if (rl.phase != OPEN) {
++        rl.level = fminf(1, rl.level + dt / CLOSE_S);
++        int turn = (int)(rl.since / 0.1f);  // (pressed, let go... a horse: B; the Master Cycle: X)
++        atomic_store(&g_presses, turn & 1 ? 0 : does == RIDES ? turn & 2 ? 1u << 1 : 1u << 2 :
++                                 does == CLIMBS || does == GLIDES ? 1u << 1 : 0);
++        atomic_store(&g_takes, now);
++    } else {
++        rl.level += (target - rl.level) * (1 - expf(-dt * (target > rl.level ? 1.6f : 1.0f)));  // (in fast, out slow)
++        atomic_store(&g_takes, 0);
++    }
 +    atomic_store(&g_fog, rl.level);
 +    memcpy(rl.prev, p, sizeof p), rl.have_prev = true;
 +}
@@ -1163,10 +1277,10 @@ index 0000000..14b3656
 +}
 diff --git a/runtime/ap_shop.c b/runtime/ap_shop.c
 new file mode 100644
-index 0000000..47beceb
+index 0000000..850951c
 --- /dev/null
 +++ b/runtime/ap_shop.c
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,205 @@
 +// Archipelago shop sanity: every shop slot sells its own Archipelago Item (Item_AP_s<hex>, botw_ap tools/shop_sanity.py)
 +// until it's bought, then the shop's own good again. On a counter the map does that (a link tag on the slot's saved
 +// flag AP_Shop_<hex>); a merchant's list is in the shopkeeper's actor pack, so it is read here: the overlay folder's
@@ -1296,9 +1410,11 @@ index 0000000..47beceb
 +// Talking to a merchant (`actor`, the event's): the shop screen keeps the list it built the first time it was read, so
 +// a slot bought since still shows its Archipelago Item there. Before the screen opens (Link still has to choose to buy),
 +// each bought slot of this merchant's has its name written over as the good's in every copy held in a name buffer (zeros
-+// after it); the copies in name tables (the next name straight after: the game's item tables) are never touched.
-+enum { MAXT = 96 };
-+typedef struct { const ShopName *t[MAXT]; int n; char actor[64]; } Talk;  // (the bought slots' names and stocks)
++// after it); the copies in name tables (the next name straight after: the game's item tables) are never touched, nor the
++// pouch's (what Link has just bought is there: the check comes from it, runtime/ap_event.c). The same for a slot sold in
++// this very talk, once the list is put away: opened again, it would sell it again.
++enum { MAXT = 96, POUCH_SIZE = 0x45000 };
++typedef struct { const ShopName *t[MAXT]; int n; char actor[64]; const uint8_t *pouch; } Talk;  // (the names and stocks to write)
 +
 +// The tables read from a list come after its texts: a column has a pointer to its name, then its stock (the game's
 +// parameters: vtable, crc32 of what it is called, next one, value)
@@ -1329,7 +1445,7 @@ index 0000000..47beceb
 +    for (uint64_t at = HEAP_BASE; plat_committed_range(at, HEAP_BASE + HEAP_MAX, &a, &e); at = e) {
 +        uint8_t *end = (uint8_t *)(uintptr_t)e;
 +        for (uint8_t *q = (uint8_t *)(uintptr_t)a; end - q > 24 && (q = memchr(q, 'I', (size_t)(end - q - 24))); q++) {
-+            if (memcmp(q, "Item_AP_", 8)) continue;
++            if (memcmp(q, "Item_AP_", 8) || (q >= k->pouch && q < k->pouch + POUCH_SIZE)) continue;
 +            for (int i = 0; i < k->n; i++) {
 +                const ShopName *s = k->t[i];
 +                size_t an = strlen(s->ap) + 1, gn = strlen(s->good);
@@ -1347,23 +1463,28 @@ index 0000000..47beceb
 +    return NULL;
 +}
 +
-+void ap_shop_talk(const char *actor) {
++// (held: the slots' Archipelago Items in the pouch, as good as bought. false: not a merchant with a list)
++bool ap_shop_talk(const char *actor, const ApStock *held, int nheld, uint64_t pouch) {
 +    pthread_once(&g_once, load);
 +    char base[96];
 +    snprintf(base, sizeof base, "%s.sbactorpack", actor);
 +    int first, n = in_pack(base, &first), left = 0;
 +    uint32_t unsold[MAXT];
 +    Talk *k = n ? calloc(1, sizeof *k) : NULL;
-+    if (!k) return;
++    if (!k) return n > 0;
 +    snprintf(k->actor, sizeof k->actor, "%s", actor);
++    k->pouch = (const uint8_t *)(uintptr_t)pouch;
 +    for (const ShopName *s = g_names + first; n-- > 0; s++) {
-+        if (bought(s)) { if (k->n < MAXT) k->t[k->n++] = s; }
++        bool sold = bought(s);
++        for (int i = 0; i < nheld && !sold; i++) sold = !strcmp(held[i].name, s->ap);
++        if (sold) { if (k->n < MAXT) k->t[k->n++] = s; }
 +        else if (!is_stock(s) && left < MAXT) unsold[left++] = s->flag;
 +    }
 +    if (left) ap_wares_seen(unsold, left);
 +    pthread_t t;
 +    if (k->n && !pthread_create(&t, NULL, rewrite, k)) pthread_detach(t);
 +    else free(k);
++    return true;
 +}
 diff --git a/runtime/assists.c b/runtime/assists.c
 index a983730..0b2e48d 100644
@@ -1488,6 +1609,19 @@ index a983730..0b2e48d 100644
  // Infinite stamina and stamina drain multiplier: the stamina setter keeps the old value or scales the drain (#968).
  uint32_t rt_stamina(uint32_t oldv, uint32_t newv) {
      float o, n;
+diff --git a/runtime/control.c b/runtime/control.c
+index dd6efdd..534e6ea 100644
+--- a/runtime/control.c
++++ b/runtime/control.c
+@@ -554,7 +554,7 @@ void control_frame(uint64_t frame) {
+     control_place_frame();
+     bench_frame(frame);
+     assists_frame();
+-    if (!dev_mode && bench_active()) control_tp_frame(frame);
++    if (!dev_mode && (bench_active() || control_tp_status(NULL, 0) == 1)) control_tp_frame(frame);  // (1: runtime/ap_region.c's)
+     if (dev_mode) control_game_frame(frame);
+     console_pump();
+     if (!queued) return;
 diff --git a/runtime/control_ap.c b/runtime/control_ap.c
 new file mode 100644
 index 0000000..f41c049
@@ -1920,10 +2054,18 @@ index 33ad59f..8a159bc 100644
  //   Master Kohga's entrance in the Yiga Clan hideout froze after "The strong! The burly!!" (#196, #455, #533): the picture
  //   went on, the cutscene never finished. The hideout's EventTag starts Electric_Relic<WaitStable>, which calls the demo
 diff --git a/runtime/hle/input.c b/runtime/hle/input.c
-index fe3573e..488899e 100644
+index fe3573e..f9ffded 100644
 --- a/runtime/hle/input.c
 +++ b/runtime/hle/input.c
-@@ -1069,6 +1069,20 @@ static void test_push(uint64_t frame, unsigned long start, unsigned long len, co
+@@ -11,6 +11,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++#include "../ap.h"
+ #include "../hle.h"
+ #include "../platform.h"
+ #include "../control.h"
+@@ -1069,6 +1070,20 @@ static void test_push(uint64_t frame, unsigned long start, unsigned long len, co
      }
  }
  
@@ -1944,6 +2086,14 @@ index fe3573e..488899e 100644
  static void host_test_frame(uint64_t frame) {
      static const char *hspec, *bspec;
      static int init;
+@@ -1464,6 +1479,7 @@ static void fill_state(Cpu *c) {
+                         in_play && !dualstick_on() && !pc_gyro_keyboard_active() && !freecam_active();
+     b = act_poll(!in_menu, b, guard_assist ? g_settings.guard_crouch : GUARD_ACTION_ON,
+                  guard_assist ? g_settings.guard_scope : GUARD_ACTION_ON);
++    ap_region_input(&b, &lx, &ly, &rx, &ry);
+     // stick directions also appear as buttons (bits 16-23)
+     if (lx < -16000) b |= 1ull << 16;
+     if (ly > 16000) b |= 1ull << 17;
 diff --git a/runtime/items.c b/runtime/items.c
 index 5bb0d9d..edb9551 100644
 --- a/runtime/items.c
@@ -2348,10 +2498,10 @@ index 2f5a294..6236f36 100644
      bool health_regen;       // Link's hearts slowly refill over time after taking damage (rupees.c rt_hearts_tick)
 diff --git a/runtime/ui/ap_chat.mm b/runtime/ui/ap_chat.mm
 new file mode 100644
-index 0000000..7478aa6
+index 0000000..44b4822
 --- /dev/null
 +++ b/runtime/ui/ap_chat.mm
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,314 @@
 +// What the room says: a few lines at the bottom left, as the game shows what Link picks up, and the chat with all of it -
 +// Enter out in the world opens it (runtime/ui/menu.mm sends it here); Esc, or Enter on an empty line, closes it.
 +#include "ap_client.h"
@@ -2600,11 +2750,14 @@ index 0000000..7478aa6
 +        return;
 +    }
 +    while (!g_notes.empty() && t - g_notes.front().born > stay + .3) g_notes.pop_front();
-+    if (g_notes.empty()) { g_more = 0; return; }
++    static float low = -1;  // (where they end: over the box of a talk, which the long ones would cover)
++    if (g_notes.empty()) { g_more = 0, low = -1; return; }
 +    ImDrawList *dl = ImGui::GetBackgroundDrawList();
 +    float fs = 28 * scale, lh = fs * 1.3f, gap = 6 * scale, pad = 14 * scale;
 +    float room_w = io.DisplaySize.x * .51f;  // (short of the game's own prompt: "B Talk")
-+    float y = io.DisplaySize.y * .86f;
++    float to = io.DisplaySize.y * .86f, unit = fminf(io.DisplaySize.x / 1280, io.DisplaySize.y / 720);
++    if (screen_drawn(SCREEN_TALK)) to = fminf(to, io.DisplaySize.y / 2 + (g_more ? 132 : 156) * unit);
++    float y = low = low < 0 ? to : low + (to - low) * fminf(1.f, io.DeltaTime * 12);
 +    if (g_more) {
 +        char buf[96];
 +        snprintf(buf, sizeof buf, tr("%d more in the chat"), g_more);
@@ -2665,10 +2818,10 @@ index 0000000..7478aa6
 +}
 diff --git a/runtime/ui/ap_client.h b/runtime/ui/ap_client.h
 new file mode 100644
-index 0000000..6712281
+index 0000000..339a3fe
 --- /dev/null
 +++ b/runtime/ui/ap_client.h
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,288 @@
 +// The Archipelago client's own parts, and what they share:
 +//   ap_ws.mm       the websocket
 +//   ap_room.mm     the connection and the room: packets, names, the slot's data, what is sent
@@ -2933,7 +3086,8 @@ index 0000000..6712281
 +enum { SCREEN_WARE = 0x16,                                    // what a shop's ware is
 +       SCREEN_RUPEES = 0x18, SCREEN_TIP = 0x29,               // (at the top right)
 +       SCREEN_MAP = 0x2a,                                     // and the minimap
-+       SCREEN_BOXES = 0x44 };                                 // the cursor of a choice in boxes
++       SCREEN_BOXES = 0x44,                                   // the cursor of a choice in boxes
++       SCREEN_TALK = 0x4a };                                  // the box of a talk, of what Link reads
 +uint64_t game_screen(int id);                                 // 0: not there
 +bool screen_drawn(int id);
 +
@@ -2958,10 +3112,10 @@ index 0000000..6712281
 +}  // namespace ap
 diff --git a/runtime/ui/ap_hud.mm b/runtime/ui/ap_hud.mm
 new file mode 100644
-index 0000000..21750eb
+index 0000000..4165c62
 --- /dev/null
 +++ b/runtime/ui/ap_hud.mm
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,238 @@
 +// The overlay in play (menu.mm draws it every frame): region lock's fog, the tracker on the map and the minimap, the
 +// panel at the top right - the checks, the goal, the traps still on, the connection - and the messages. Drawn as the
 +// game draws its own: its font, dark bands that fade out, thin light rules.
@@ -3178,8 +3332,8 @@ index 0000000..21750eb
 +    // region lock's fog (runtime/ap_region.c): a pale haze over the world, thicker below, white when it turns Link back
 +    float fog = ap_region_fog();
 +    if (fog > .004f) {
-+        float a = fminf(1.f, fog * 1.08f);
-+        ImU32 top = IM_COL32(222, 226, 226, (int)(255 * a * .82f)), low = IM_COL32(232, 235, 233, (int)(255 * a));
++        float a = fminf(1.f, fog * 1.08f), whole = fmaxf(0.f, a - .5f) * 2;
++        ImU32 top = IM_COL32(222, 226, 226, (int)(255 * a * (.82f + .18f * whole))), low = IM_COL32(232, 235, 233, (int)(255 * a));
 +        ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(ImVec2(0, 0), io.DisplaySize, top, top, low, low);
 +    }
 +    game_font = font;  // (this frame's: a font rebuild frees the last one)
@@ -3199,6 +3353,7 @@ index 0000000..21750eb
 +             room.connected, room.link.load(), play_state().c_str(), v->all.left(), v->all.logic, v->seeds, v->heart_count,
 +             (unsigned long long)v->have, v->open, v->lock, map_state().c_str());
 +}
++extern "C" bool ap_ware_shown(void) { return screen_drawn(SCREEN_WARE); }
 diff --git a/runtime/ui/ap_logic.mm b/runtime/ui/ap_logic.mm
 new file mode 100644
 index 0000000..ff63977
@@ -4034,10 +4189,10 @@ index 0000000..7341d3b
 +}  // namespace ap
 diff --git a/runtime/ui/ap_play.mm b/runtime/ui/ap_play.mm
 new file mode 100644
-index 0000000..ad394bf
+index 0000000..ede63bc
 --- /dev/null
 +++ b/runtime/ui/ap_play.mm
-@@ -0,0 +1,843 @@
+@@ -0,0 +1,868 @@
 +// The game side of the client, twice a second while Link is in the world:
 +//  - checks: each missing location's game data flag (id - LOC_BASE = the flag's crc32; runtime/gdt_flags.c) going on
 +//  - items: what the slot's "actions" say for each (an actor for the pouch: runtime/items.c; !set / !add / !addf: a game
@@ -4172,7 +4327,10 @@ index 0000000..ad394bf
 +std::vector<uint32_t> g_wares;  // (ap_wares_seen's, from there too)
 +std::string g_gives_text;
 +void give(const std::string &actor, int n, int index) { g_gives.push_back({actor, n, index, 0, false}); }
++// A Full Recovery that fills Link's hearts without its banner: at once if he is hurt, else it waits here until he is
++const char *const HEAL = "!heal", *const HEAL_BANNER = "104";  // (its "!msg": botw_ap worlds/botw/items.py BANNERS)
 +
++int32_t value(const std::string &flag, int32_t none);
 +std::string called(const std::string &actor) {
 +    const GameItem *it = items_by_actor(actor.c_str());
 +    return it ? it->name : actor == "Weapon_Sword_070" ? tr("the Master Sword") : actor;
@@ -4181,6 +4339,24 @@ index 0000000..ad394bf
 +    for (const char *kind : {"Weapon_Bow_", "Weapon_Shield_", "Weapon_"})
 +        if (!actor.compare(0, strlen(kind), kind)) return kind;
 +    return actor;
++}
++
++volatile int32_t *hurt(int32_t *most) {  // (his hearts, when he has fewer than he could; nullptr: he hasn't)
++    volatile int32_t *life = (volatile int32_t *)(uintptr_t)rt_link_life_addr();
++    int32_t max = value("MaxHartValue", 0);
++    if (most) *most = max;
++    return life && *life > 0 && *life < max && !ap_one_hit() ? life : nullptr;
++}
++void heal_tick() {
++    auto g = std::find_if(g_gives.begin(), g_gives.end(), [](const Give &g) { return g.actor == HEAL; });
++    if (g == g_gives.end() || framepace_in_event() || !rt_link_life_addr()) return;
++    int32_t most;
++    volatile int32_t *life = hurt(&most);
++    if (life) *life = most, g->n = 0;
++    else if (g->told) return;
++    g->told = true;
++    notify(NOTE_GAME, {{"Full Recovery: ", GOLD},
++                       {life ? tr("your hearts are full again") : tr("your hearts are full, it waits until you're hurt"), CREAM}});
 +}
 +
 +void gives_tick(double t) {
@@ -4196,8 +4372,9 @@ index 0000000..ad394bf
 +        if (g.n > 0) g_full[kind] = t + 5;
 +        else g_full.erase(kind);
 +    }
++    heal_tick();
 +    for (Give &g : g_gives) {
-+        if (g.asked || g.n <= 0) continue;
++        if (g.asked || g.n <= 0 || g.actor == HEAL) continue;
 +        std::string kind = room_for(g.actor);
 +        auto full = g_full.find(kind);
 +        if (full != g_full.end()) {
@@ -4534,7 +4711,10 @@ index 0000000..ad394bf
 +        for (; g_step < (int)steps.size(); g_step++, g_state_dirty = true) {
 +            const Step &s = steps[g_step];
 +            if (!ours(s)) continue;
-+            if (scene(s)) {
++            // (Full Recovery is nothing but its banner, whose event heals: with no banner, or no wound yet, the heal alone)
++            if (s.verb == "msg" && s.name == HEAL_BANNER && !g_raised && (quiet || !hurt(nullptr))) {
++                give(HEAL, 1, g_given + 1);
++            } else if (scene(s)) {
 +                // (the Master Sword's scene put it in the pouch only with a weapon slot free, else nowhere: given directly
 +                // instead, which waits for room)
 +                bool sword = s.verb == "demo" && s.name == "7";
@@ -4795,7 +4975,7 @@ index 0000000..ad394bf
 +std::vector<std::string> gives_waiting() {
 +    std::vector<std::string> names;
 +    for (const Give &g : g_gives)
-+        if (g.told) names.push_back(called(g.actor));
++        if (g.told && g.actor != HEAL) names.push_back(called(g.actor));
 +    return names;
 +}
 +
@@ -10809,10 +10989,10 @@ index d777aec..988c8c6 100644
      if (g_cap_row && bind_capture_active(&d, &s, &ms)) cap_slot_was = s;
      if (g_cap_row && !bind_capture_active(&d, &s, &ms)) {
 diff --git a/runtime/ui/i18n/fr.inc b/runtime/ui/i18n/fr.inc
-index 5548331..ee7c237 100644
+index 5548331..ffa54ac 100644
 --- a/runtime/ui/i18n/fr.inc
 +++ b/runtime/ui/i18n/fr.inc
-@@ -1783,3 +1783,277 @@ T("Couldn't finish: %s", "Impossible de terminer : %s")
+@@ -1783,3 +1783,279 @@ T("Couldn't finish: %s", "Impossible de terminer : %s")
  T("Install sets up SWMM+ first, the mod manager that installs the packs; then Configuration opens again and you press Install once more.", "Installer met d'abord en place SWMM+, le gestionnaire de mods qui installe les packs ; puis la Configuration se rouvre et tu appuies de nouveau sur Installer.")
  T("SWMM+'s mods are off on the Mods page, so Play doesn't load the pack.", "Les mods de SWMM+ sont désactivés dans la page Mods : Jouer ne charge donc pas le pack.")
  T("Downloaded from the author's GameBanana page and converted on your PC by SWMM+: nothing of them comes with Savage Wind. Licence: CC BY-NC-ND 4.0.", "Téléchargés depuis la page GameBanana de l'auteur et convertis sur ton PC par SWMM+ : rien d'eux n'est fourni avec Savage Wind. Licence : CC BY-NC-ND 4.0.")
@@ -10844,6 +11024,8 @@ index 5548331..ee7c237 100644
 +T("In logic: you can get it now", "Accessible dès maintenant")
 +T("Needs: ", "Il faut : ")
 +T("the Master Sword", "l'Épée de Légende")
++T("your hearts are full again", "tous vos cœurs sont restaurés")
++T("your hearts are full, it waits until you're hurt", "vos cœurs sont pleins, ce sera pour la prochaine blessure")
 +T("No room for %s: it waits until there is", "Pas de place pour %s : l'objet attendra qu'il y en ait")
 +T("No room for %s and %d more: they wait until there is", "Pas de place pour %s (et %d de plus) : ils viendront dès qu'il y en aura")
 +T("This save isn't this seed's: nothing is sent or received. Load this seed's save, or start a new game (Options > Archipelago can use this one all the same).", "Cette sauvegarde vient d'une autre seed : rien n'est envoyé ni reçu. Chargez la bonne sauvegarde ou commencez une nouvelle partie (Options > Archipelago permet de garder celle-ci malgré tout).")

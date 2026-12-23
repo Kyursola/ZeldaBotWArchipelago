@@ -8,6 +8,7 @@ It needs launcher/requirements.txt, and launcher/payload: launcher/build_launche
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -21,6 +22,7 @@ import install  # noqa: E402
 TITLE = "Breath of the Wild x Archipelago"
 SIZE, SMALLEST = (1200, 700), (840, 490)  # (page.html is drawn for the first, and grows and shrinks with the window)
 WEBVIEW2 = "https://developer.microsoft.com/microsoft-edge/webview2/"
+PATIENCE = 30  # seconds for the page to come up
 OPENS = {"github": install.SITE, "yaml": "https://kyursola.github.io", "release": install.SITE + "/releases/latest",
          "archipelago": "https://github.com/ArchipelagoMW/Archipelago/releases/latest",
          "savage_wind": "https://github.com/Revivedx/SavageWindRecomp/releases/tag/v{want}",
@@ -135,18 +137,33 @@ def say(text):
     return user32.MessageBoxW(None, text, TITLE, 0x40)
 
 
-def has_webview2():
-    import winreg
-    key = r"SOFTWARE\{}Microsoft\EdgeUpdate\Clients\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"
-    machine, user = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
-    for root, part in ((machine, "WOW6432Node\\"), (machine, ""), (user, "")):
-        try:
-            with winreg.OpenKey(root, key.format(part)) as k:
-                if winreg.QueryValueEx(k, "pv")[0] not in ("", "0.0.0.0"):
-                    return True
-        except OSError:
-            pass
-    return False
+def runs(folder=None):
+    """whether WebView2 can start, from that folder or from the one Windows names: what its own loader answers"""
+    import webview
+    loader = Path(webview.__file__).parent / "lib" / "runtimes" / "win-x64" / "native" / "WebView2Loader.dll"
+    found = ctypes.c_wchar_p()
+    failed = ctypes.WinDLL(str(loader)).GetAvailableCoreWebView2BrowserVersionString(folder, ctypes.byref(found))
+    return not failed and bool(found.value)
+
+
+def webview2():
+    """the WebView2 to use: "" for the one Windows names, else the folder of the newest there is, else None. Windows can
+    name one that is gone: in its Sandbox, the files are the PC's own, updated since"""
+    if runs():
+        return ""
+    places = [os.environ[k] for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA") if k in os.environ]
+    there = [exe.parent for p in places
+             for exe in Path(p, "Microsoft", "EdgeWebView", "Application").glob("*/msedgewebview2.exe")]
+    there.sort(key=lambda f: [int(n) for n in re.findall(r"\d+", f.name)], reverse=True)
+    return next((str(f) for f in there if runs(str(f))), None)
+
+
+def no_webview2():
+    say("The launcher needs Microsoft Edge WebView2, which is missing from this PC or doesn't start. Its page opens now: "
+        "install it, then open the launcher again.\n\n"
+        "Le launcher a besoin de Microsoft Edge WebView2, qui manque sur ce PC ou ne démarre pas. Sa page va s'ouvrir : "
+        "installe-le, puis rouvre le launcher.")
+    os.startfile(WEBVIEW2)
 
 
 def main():
@@ -159,12 +176,12 @@ def main():
     if not install.PAYLOAD.is_dir():
         say("launcher/payload is missing: launcher/build_launcher.py makes it.")
         return 1
-    if not has_webview2():
-        say("The launcher needs Microsoft Edge WebView2, which this PC doesn't have. Its page opens now.\n\n"
-            "Le launcher a besoin de Microsoft Edge WebView2, absent de ce PC. Sa page va s'ouvrir.")
-        os.startfile(WEBVIEW2)
+    runtime = webview2()
+    if runtime is None:
+        no_webview2()
         return 1
     import webview
+    webview.settings["WEBVIEW2_RUNTIME_PATH"] = runtime
     api = Api()
     page = f'{(install.ROOT / "launcher" / "page.html").as_uri()}#{api._have["language"]}'
     window = api._window = webview.create_window(TITLE, page, js_api=api, width=SIZE[0], height=SIZE[1],
@@ -179,11 +196,16 @@ def main():
         threading.Timer(6, asked.clear).start()
         threading.Thread(target=window.run_js, args=("closing()",), daemon=True).start()
         return False
+
+    def watch():  # (a window that stays empty has to say why)
+        if not window.events.loaded.wait(PATIENCE):
+            no_webview2()
     window.events.closing += closing
     window.events.shown += lambda: dress(window)
     port = os.environ.get("BOTW_AP_LAUNCHER_DEBUG")  # (for tests: the page can be driven through that port)
     if port:
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(port)
+    threading.Thread(target=watch, daemon=True).start()
     webview.start(gui="edgechromium")
     if not api._work.acquire(timeout=20):  # (an install that was stopped tidies up)
         os._exit(1)

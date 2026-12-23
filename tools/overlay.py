@@ -10,6 +10,7 @@ from functools import cached_property
 
 import byml
 import nin
+import textures
 from game import AOC, BOOT, Game
 
 SIZES = "System/Resource/ResourceSizeTable.product.srsizetable"
@@ -163,6 +164,11 @@ class Overlay(Game):
     @cached_property
     def actors(self):
         return Actors(self.read(ACTORS))
+
+    @cached_property
+    def hud(self):
+        """the pictures of the game's menus and screen (textures.hud)"""
+        return textures.hud(self.romfs)
 
     @cached_property
     def messages(self):

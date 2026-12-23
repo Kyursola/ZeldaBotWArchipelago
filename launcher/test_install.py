@@ -19,6 +19,7 @@ import bsdiff4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import install  # noqa: E402
+import launcher  # noqa: E402
 
 VERSION = "9.9.9"
 OFFICIAL = b"MZ Savage Wind" + bytes(range(256)) * 40
@@ -171,9 +172,9 @@ class InstallTest(Folder):
     def test_an_earlier_version(self):
         self.install()
         (self.sw / install.OVERLAY / install.STAMP).write_text("0.9\n", encoding="utf8")
-        for note in ("", sha(EARLIER) + "\n"):  # one given before the launcher; one it put there itself
+        for note in (None, sha(EARLIER) + "\n"):  # one put there by hand; one the launcher put there itself
             self.exe.write_bytes(EARLIER)
-            (self.sw / install.NOTE).write_text(note, encoding="utf8")
+            (self.sw / install.NOTE).unlink() if note is None else (self.sw / install.NOTE).write_text(note, encoding="utf8")
             self.put("EARLIER", set() if note else {sha(EARLIER)})
             self.assertEqual(self.steps()["program"], "rechange")
             self.install()
@@ -350,6 +351,37 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual([self.newer(tag) for tag in ("v1.10.0", "v1.9.0", "v1.8.5", "nightly")], ["1.10.0", "", "", ""])
         with mock.patch.object(install.urllib.request, "urlopen", side_effect=OSError):
             self.assertEqual(install.newer(), "")
+
+
+class WebView2Test(unittest.TestCase):
+    """which one the window is made with"""
+    def setUp(self):
+        here = tempfile.TemporaryDirectory()
+        self.addCleanup(here.cleanup)
+        self.there = Path(here.name, "Microsoft", "EdgeWebView", "Application")
+        for version in ("99.0.1.1", "159.0.4402.8", "159.0.4402.78", "160.0.1.1"):
+            (self.there / version).mkdir(parents=True)
+            if version != "160.0.1.1":  # (a folder that an update left empty)
+                (self.there / version / "msedgewebview2.exe").touch()
+        self.enterContext(mock.patch.dict(os.environ, {"ProgramFiles(x86)": here.name, "ProgramFiles": here.name + "/no",
+                                                       "LOCALAPPDATA": here.name + "/no"}))
+
+    def used(self, runs):
+        with mock.patch.object(launcher, "runs", runs):
+            return launcher.webview2()
+
+    def test_the_one_windows_names(self):
+        self.assertEqual(self.used(lambda folder=None: True), "")
+
+    def test_the_newest_there_when_that_one_is_gone(self):
+        self.assertEqual(self.used(lambda folder=None: bool(folder)), str(self.there / "159.0.4402.78"))
+        self.assertEqual(self.used(lambda folder=None: (folder or "").endswith("99.0.1.1")), str(self.there / "99.0.1.1"))
+
+    def test_none(self):
+        self.assertIsNone(self.used(lambda folder=None: False))
+
+    def test_its_loader_answers(self):
+        self.assertFalse(launcher.runs(str(self.there / "160.0.1.1")))
 
 
 class PageTest(unittest.TestCase):

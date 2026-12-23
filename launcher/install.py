@@ -32,7 +32,10 @@ OVERLAY, STAMP, PICTURES = "ap_overlay", ".version", "ap_pictures"  # (tools/bui
 FLAGS, FLAG = "launch-flags.txt", "SAVAGEWIND_ROMFS_OVERLAY"
 NOTE = "ap_launcher.txt"  # the sha256 of the program the launcher put there: that one can be replaced
 MARK = b"ap_autoconnect"  # (a setting of the mod's: in any program that has it)
-EARLIER = {  # the programs given before the launcher: 1.0.0's, BOTWArchipelago 0.8's
+EARLIER = {  # the programs of the versions before: 1.0.0's (Savage Wind, the BLSS fork, the one given without a launcher),
+    # BOTWArchipelago 0.8's
+    "25d9bbf57fb856c80f57d2ffbac6c96f19a5def3b8e2e5ec6518e88617918026",
+    "cc93b40cbeea82b280c3bc4970ddbb4c45e7b3323d7d315263f15adc59cf071f",
     "06c5dbd2de4aee2d85b71ec9d139d4a31185a596bad3c935d73a98bfb1e958e8",
     "f1ec91302b4564ffccddc20f19876884f36b87133f53670362fc4585222d0450"}
 ROOM = 3  # GB: the changed files, and some
@@ -156,9 +159,10 @@ def _program(sw):
         return "done", "changed"
     if _known(have):
         return "todo", "change"
-    with contextlib.suppress(OSError):
-        if have in EARLIER | {(sw / NOTE).read_text(encoding="utf8").strip()} and _known(sha256(kept)):
-            return "todo", "rechange"
+    note = sw / NOTE
+    ours = EARLIER | {note.read_text(encoding="utf8").strip()} if note.is_file() else EARLIER
+    if have in ours and kept.is_file() and _known(sha256(kept)):
+        return "todo", "rechange"
     return ("done", "own") if _has_mod(exe) else ("bad", "unknown")
 
 

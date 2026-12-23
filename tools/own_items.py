@@ -6,9 +6,12 @@ which: real_rewards.py and Savage Wind's runtime/ap_rewards.c.
   - a raw material: its own pack, so its own model too; anything else: the Archipelago Item's pack (a real weapon or
     armor would need room in its own page of the pouch)
   - an item with several copies that differ (Progressive ...): a look-alike for each
+  - one the game has no picture of (the champions' powers, the Spirit Orb...): item_pictures.py draws it
 """
 from typing import NamedTuple
 
+import item_pictures
+import textures
 from ap_item import NAME, named, write_actor
 from game import TITLE
 from texts import tr
@@ -71,7 +74,7 @@ def _look(name, gives):
     if "_SmallKey" in on:
         return dict(actor="KeySmall", name="{item} ({shrine})")
     if name == "Full Recovery":
-        return dict(name=name, words="Your hearts are fully restored", icon="Obj_HeartUtuwa_A_01")
+        return dict(name=name, words="Fills your hearts, at once or the next\ntime you're hurt.", icon=name)
     if name == items.SHARD:
         return dict(name=name, words="A piece of the Triforce. Gather enough of\nthem to win.", icon="Item_Ore_J")
     raise SystemExit(f"{name}: what does it look like?")
@@ -103,7 +106,7 @@ def names(ov):
 
 
 def main(ov):
-    own, plain, todo = 0, [], looks()
+    own, drawn, todo = 0, [], looks()
     picture = "UI/StockItem/{}.sbitemico".format
     for x in todo:
         name, like = f"Item_AP_{x.code}", NAME
@@ -114,10 +117,12 @@ def main(ov):
         write_actor(ov, name, named(ov, raw, like, name), raw)
         icon = x.icon or x.actor
         shown = str(ov.actors[icon].get("itemUseIconActorName") or icon) if icon in ov.actors else icon
-        if not ov.has(picture(shown)):  # (the champions' powers, the Spirit Orb, the Travel Medallion)
-            plain.append(icon)
-            shown = NAME
-        ov.write(picture(name), ov.read(picture(shown)))
+        if ov.has(picture(shown)):
+            image = ov.read(picture(shown))
+        else:
+            image, shown = textures.icon_like(ov.read(picture(NAME)), item_pictures.draw(ov.hud, icon)), name
+            drawn.append(icon)
+        ov.write(picture(name), image)
         ov.actors.add(name, like, itemSellingPrice=0, itemBuyingPrice=0, systemSameGroupActorName="",
                       itemUseIconActorName=shown)
     for msg in ov.messages.values():
@@ -125,5 +130,4 @@ def main(ov):
         for x in todo:
             labels[f"Item_AP_{x.code}_Name"], labels[f"Item_AP_{x.code}_Desc"], _ = x.said(msg)
         msg["ActorType/Item"].add(labels)
-    ov.log(f"your items: {len(todo)} look-alikes, {own} with their own model; no picture in the game, so the Archipelago "
-           f"Item's: {', '.join(plain)}")
+    ov.log(f"your items: {len(todo)} look-alikes, {own} with their own model; {len(drawn)} pictures drawn")

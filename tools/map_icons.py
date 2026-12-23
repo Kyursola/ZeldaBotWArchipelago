@@ -14,7 +14,7 @@ ART = [("Nt_MapDungeonNewL_03^t", (130, 220, 255)), "Obj_KorokNuts", ("Nt_StampI
 
 
 def main(ov):
-    hud = textures.hud(ov.romfs)
+    hud = ov.hud
     sheet = Image.new("RGBA", (SIZE * len(ART), SIZE))
     for i, what in enumerate(ART):
         pic = textures.icon(ov.read(f"UI/StockItem/{what}.sbitemico")) if isinstance(what, str) else textures.glyph(hud, *what)

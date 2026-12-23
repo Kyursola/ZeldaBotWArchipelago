@@ -44,6 +44,7 @@ FR = {
     "Map: {item}": "Carte de la {item}",
     "This region is now open to you.": "Cette région vous est désormais ouverte.",
     "Full Recovery": "Guérison complète",
+    "Fills your hearts, at once or the next\ntime you're hurt.": "Remplit tous vos cœurs, tout de suite ou\nà votre prochaine blessure.",
     "Triforce Shard": "Éclat de Triforce",
     "A piece of the Triforce. Gather enough of\nthem to win.": "Un fragment de la Triforce. Réunissez-en\nassez pour gagner.",
     # the quest log (quest_log.py)
